@@ -8,42 +8,127 @@ import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.security.MessageDigest
+import java.util.Locale
 
 class ChatNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if(sbn.packageName!="com.openai.chatgpt") return
-        val prefs=getSharedPreferences("settings",MODE_PRIVATE)
-        if(!prefs.getBoolean("enabled",false)) return
-        val n=sbn.notification; val e=n.extras
-        val title=e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val sub=e.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
-        val conv=e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString().orEmpty()
-        val active=prefs.getString("active_chat_name",prefs.getString("chat_keyword","")).orEmpty().trim()
-        // Stored URLs cannot identify notifications: Android does not reliably expose conversation URL/ID.
-        val identity="$title $sub $conv"
-        if(active.isBlank() || !identity.contains(active,ignoreCase=true)) return
-        val body=e.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val big=e.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val all="$title $sub $conv $body $big"
-        val manual=listOf("apk","суулга","суулгах","утсан дээр турш","утсандаа турш","татаж турш","install on your phone","install the apk","build the apk","download and install","device test","apk угсрах","апп угсрах","утсан дээрээ шалга","утсан дээр шалгах")
-        if(manual.any{all.contains(it,ignoreCase=true)}){
-            alert("Таны оролцоо шаардлагатай","APK угсрах/суулгах/утсан дээр турших шаардлагатай. Автомат 3 илгээгээгүй.");return
+        if (sbn.packageName != "com.openai.chatgpt") return
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) return
+
+        val notification = sbn.notification
+        val extras = notification.extras ?: return
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+        val conversation = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val summary = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString().orEmpty()
+        val active = prefs.getString("active_chat_name", prefs.getString("chat_keyword", "")).orEmpty().trim()
+
+        if (active.isBlank()) {
+            diagnostic("Идэвхтэй чатны нэр хоосон байна.")
+            return
         }
-        val hash=sha("$active|$title|$sub|$conv|$body|$big|"+sbn.key)
-        if(prefs.getString("last_reply_hash","")==hash)return
-        val action=n.actions?.firstOrNull{it.remoteInputs?.any{ri->ri.allowFreeFormInput}==true}
-        if(action==null){alert("Автомат хариу боломжгүй","Мэдэгдэлд шууд хариулах талбар алга. 3 илгээгээгүй.");return}
-        try{
-            val inputs=action.remoteInputs?:return; val fill=Intent(); val results=Bundle()
-            inputs.filter{it.allowFreeFormInput}.forEach{results.putCharSequence(it.resultKey,"3")}
-            RemoteInput.addResultsToIntent(inputs,fill,results); action.actionIntent.send(this,0,fill)
-            prefs.edit().putString("last_reply_hash",hash).apply()
-        }catch(_:Exception){alert("Хариу илгээгдсэнгүй","Android хариу илгээхийг зөвшөөрсөнгүй. 3 илгээгээгүй.")}
+        if (!matchesConversation(active, title, sub, conversation, text, bigText, summary)) return
+        diagnostic("Зорилтот мэдэгдэл танигдлаа: " + active)
+
+        val allText = "$title $sub $conversation $text $bigText $summary"
+        val manualTerms = listOf(
+            "apk", "суулга", "суулгах", "утсан дээр турш", "утсандаа турш",
+            "татаж турш", "install on your phone", "install the apk",
+            "build the apk", "download and install", "device test",
+            "apk угсрах", "апп угсрах", "утсан дээрээ шалга", "утсан дээр шалгах"
+        )
+        if (manualTerms.any { allText.contains(it, ignoreCase = true) }) {
+            diagnostic("Хэрэглэгчийн оролцоо шаардлагатай. Автомат 3 илгээгээгүй.")
+            alert("Таны оролцоо шаардлагатай", "APK угсрах/суулгах/утсан дээр турших шаардлагатай. Автомат 3 илгээгээгүй.")
+            return
+        }
+
+        val hash = sha(active + "|" + title + "|" + sub + "|" + conversation + "|" + text + "|" + bigText + "|" + summary + "|" + sbn.key)
+        if (prefs.getString("last_reply_hash", "") == hash) return
+
+        val action = notification.actions?.firstOrNull { candidate ->
+            candidate.remoteInputs?.any { it.allowFreeFormInput } == true
+        }
+        if (action == null) {
+            diagnostic("Чат танигдсан боловч мэдэгдэлд шууд хариулах талбар алга.")
+            val alertHash = sha("no-reply|" + hash)
+            if (prefs.getString("last_alert_hash", "") != alertHash) {
+                prefs.edit().putString("last_alert_hash", alertHash).apply()
+                alert("Автомат хариу боломжгүй", "Чат танигдлаа. Гэхдээ энэ мэдэгдэлд шууд хариулах талбар алга. 3 илгээгээгүй.")
+            }
+            return
+        }
+
+        try {
+            val inputs = action.remoteInputs ?: run {
+                diagnostic("Хариу бичих талбар олдсонгүй.")
+                return
+            }
+            val fillInIntent = Intent()
+            val results = Bundle()
+            inputs.filter { it.allowFreeFormInput }.forEach { results.putCharSequence(it.resultKey, "3") }
+            RemoteInput.addResultsToIntent(inputs, fillInIntent, results)
+            action.actionIntent.send(this, 0, fillInIntent)
+            prefs.edit().putString("last_reply_hash", hash).apply()
+            diagnostic("3 хариуг Android мэдэгдлийн үйлдэлд илгээв. ChatGPT хүлээн авсныг тусад нь баталгаажуулах шаардлагатай.")
+        } catch (_: Exception) {
+            diagnostic("Android мэдэгдлээр хариу илгээхэд алдаа гарлаа.")
+            alert("Хариу илгээгдсэнгүй", "Android хариу илгээхийг зөвшөөрсөнгүй. 3 илгээгдээгүй.")
+        }
     }
-    private fun alert(title:String,message:String){
-        val nm=getSystemService(NotificationManager::class.java); val id="manual_attention"
-        if(android.os.Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(android.app.NotificationChannel(id,"Хэрэглэгчийн оролцоо",NotificationManager.IMPORTANCE_HIGH))
-        nm.notify((System.currentTimeMillis()%Int.MAX_VALUE).toInt(),Notification.Builder(this,id).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(message).setAutoCancel(true).build())
+
+    private fun matchesConversation(
+        active: String,
+        title: String,
+        sub: String,
+        conversation: String,
+        text: String,
+        bigText: String,
+        summary: String
+    ): Boolean {
+        val target = normalize(active)
+        val metadata = listOf(title, sub, conversation).map { normalize(it) }
+        if (metadata.any { it == target || it.contains(target) }) return true
+
+        // Match only the first non-empty content line, not the assistant message body.
+        return listOf(text, bigText, summary).any { candidate ->
+            val firstLine = candidate.lineSequence().map { normalize(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
+            firstLine == target || firstLine.startsWith("$target ")
+        }
     }
-    private fun sha(s:String)=MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString(""){"%02x".format(it)}
+
+    private fun normalize(value: String): String =
+        value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
+    private fun diagnostic(message: String) {
+        getSharedPreferences("settings", MODE_PRIVATE).edit()
+            .putString("last_diagnostic", message)
+            .putLong("last_diagnostic_time", System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun alert(title: String, message: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channelId = "manual_attention"
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                android.app.NotificationChannel(channelId, "Хэрэглэгчийн оролцоо", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        manager.notify(
+            (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
+            Notification.Builder(this, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setAutoCancel(true)
+                .build()
+        )
+    }
+
+    private fun sha(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 }
