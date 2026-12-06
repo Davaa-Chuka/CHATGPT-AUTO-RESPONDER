@@ -14,11 +14,12 @@ import android.widget.TextView
 class ChatWebViewActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
+    private var chatName: String = "Бүртгэсэн чат"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra("chat_url").orEmpty()
-        val chatName = intent.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }
+        chatName = intent.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }
         StatusNotifications.createChannel(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(8,8,8,8) }
         status = TextView(this).apply { text = "ChatGPT WebView оношилгоо"; textSize = 13f; setPadding(4,4,4,4) }
@@ -36,6 +37,7 @@ class ChatWebViewActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, pageUrl: String) {
                 status.text = "Хуудас ачааллаа. Чат шалгах товч дарна уу.\nURL: $pageUrl"
+                StatusNotifications.show(this@ChatWebViewActivity, "Чат нээгдлээ", "$chatName: WebView хуудас ачааллаа. Мессеж шалгах шаардлагатай.", 8101)
             }
         }
         root.addView(web)
@@ -82,7 +84,16 @@ class ChatWebViewActivity : Activity() {
                     "\nСүүлийн үүрэг: " + o.optString("lastRole") +
                     "\nЭлементүүд:\n" + counts +
                     "\nСүүлийн текст:\n" + o.optString("pageText").takeLast(400)
-            } catch (_: Exception) { status.text = "DOM оношилгооны хариуг уншиж чадсангүй." }
+                val count = o.optInt("roleCount")
+                if (count > 0) {
+                    StatusNotifications.show(this@ChatWebViewActivity, "Мессеж илэрлээ", "$chatName: DOM-оос $count мессеж илэрлээ. Автомат хариу хараахан илгээгээгүй.", 8103)
+                } else {
+                    StatusNotifications.show(this@ChatWebViewActivity, "Мессеж илрээгүй", "$chatName: мессежийн DOM олдсонгүй. Хариу илгээгээгүй.", 8104)
+                }
+            } catch (_: Exception) {
+                status.text = "DOM оношилгооны хариуг уншиж чадсангүй."
+                StatusNotifications.show(this@ChatWebViewActivity, "Шалгалтын алдаа", "$chatName: DOM хариуг уншиж чадсангүй. Хариу илгээгээгүй.", 8105)
+            }
         }
     }
 
