@@ -2,13 +2,14 @@ package mn.auto.responder
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import android.view.ViewGroup
 
 class ChatWebViewActivity : Activity() {
     private lateinit var web: WebView
@@ -18,8 +19,12 @@ class ChatWebViewActivity : Activity() {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra("chat_url").orEmpty()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(8,8,8,8) }
-        status = TextView(this).apply { text = "ChatGPT WebView оношилгоо"; textSize = 14f }
-        root.addView(status)
+        status = TextView(this).apply { text = "ChatGPT WebView оношилгоо"; textSize = 13f; setPadding(4,4,4,4) }
+        val statusScroll = ScrollView(this).apply {
+            addView(status)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150))
+        }
+        root.addView(statusScroll)
         web = WebView(this)
         web.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         web.settings.javaScriptEnabled = true
@@ -28,7 +33,7 @@ class ChatWebViewActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, pageUrl: String) {
-                status.text = "Хуудас ачааллаа. Чат шалгах товч дарна уу."
+                status.text = "Хуудас ачааллаа. Чат шалгах товч дарна уу.\nURL: $pageUrl"
             }
         }
         root.addView(web)
@@ -38,55 +43,41 @@ class ChatWebViewActivity : Activity() {
         else status.text = "Буруу ChatGPT URL"
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun inspect() {
         val js = """
             (function() {
-              const sels = [
-                '[data-message-author-role]',
-                '[data-testid^="conversation-turn-"]',
-                '[data-testid*="conversation-turn"]',
-                '[data-testid*="message"]',
-                'main article',
-                'main [data-testid]'
-              ];
+              const sels = ['[data-message-author-role]','[data-testid^="conversation-turn-"]',
+                '[data-testid*="conversation-turn"]','[data-testid*="message"]','main article'];
               const counts = {};
               sels.forEach(s => { try { counts[s] = document.querySelectorAll(s).length; } catch(e) { counts[s] = -1; } });
               const editors = Array.from(document.querySelectorAll(
                 '#prompt-textarea, textarea, [contenteditable="true"], [role="textbox"]'
               )).filter(e => e.getClientRects().length);
-              const roleNodes = Array.from(document.querySelectorAll('[data-message-author-role]'));
-              const last = roleNodes.length ? roleNodes[roleNodes.length - 1] : null;
+              const nodes = Array.from(document.querySelectorAll('[data-message-author-role]'));
+              const last = nodes.length ? nodes[nodes.length - 1] : null;
               const main = document.querySelector('main');
-              const bodyText = (main || document.body).innerText || '';
-              return JSON.stringify({
-                url: location.href,
-                title: document.title,
-                main: !!main,
-                counts: counts,
-                editor: editors.length > 0,
-                visibleEditors: editors.length,
-                roleCount: roleNodes.length,
-                lastRole: last ? last.getAttribute('data-message-author-role') : '',
-                lastText: last ? (last.innerText || '').slice(0, 180) : '',
-                pageText: bodyText.slice(-700)
-              });
+              const text = (main || document.body).innerText || '';
+              return JSON.stringify({url:location.href,title:document.title,main:!!main,counts:counts,
+                editor:editors.length>0,visibleEditors:editors.length,roleCount:nodes.length,
+                lastRole:last?last.getAttribute('data-message-author-role'):'',
+                lastText:last?(last.innerText||'').slice(0,160):'',pageText:text.slice(-500)});
             })()
         """.trimIndent()
         web.evaluateJavascript(js) { raw ->
             try {
-                val decoded = org.json.JSONObject(org.json.JSONTokener(raw).nextValue().toString())
-                val counts = decoded.optJSONObject("counts")?.toString(2) ?: "{}"
-                status.text = "Хуудас: " + decoded.optString("title") +
-                    "\nURL зөв: " + decoded.optString("url").contains("/c/") +
-                    "\nmain хэсэг: " + decoded.optBoolean("main") +
-                    "\nБичих талбар: " + if(decoded.optBoolean("editor")) "илэрсэн" else "илрээгүй" +
-                    "\nМессежийн тоо: " + decoded.optInt("roleCount") +
-                    "\nСүүлийн үүрэг: " + decoded.optString("lastRole") +
-                    "\nЭлементүүдийн тоо:\n" + counts +
-                    "\nСүүлийн текстийн хэсэг:\n" + decoded.optString("pageText").takeLast(500)
-            } catch (_: Exception) {
-                status.text = "DOM оношилгооны хариуг уншиж чадсангүй. Дахин шалгана уу."
-            }
+                val o = org.json.JSONObject(org.json.JSONTokener(raw).nextValue().toString())
+                val counts = o.optJSONObject("counts")?.toString(2) ?: "{}"
+                status.text = "ОНОШИЛГОО\nХуудас: " + o.optString("title") +
+                    "\nURL зөв: " + o.optString("url").contains("/c/") +
+                    "\nmain: " + o.optBoolean("main") +
+                    "\nБичих талбар: " + if(o.optBoolean("editor")) "илэрсэн" else "илрээгүй" +
+                    "\nМессежийн тоо: " + o.optInt("roleCount") +
+                    "\nСүүлийн үүрэг: " + o.optString("lastRole") +
+                    "\nЭлементүүд:\n" + counts +
+                    "\nСүүлийн текст:\n" + o.optString("pageText").takeLast(400)
+            } catch (_: Exception) { status.text = "DOM оношилгооны хариуг уншиж чадсангүй." }
         }
     }
 
