@@ -1,23 +1,25 @@
 # ChatGPT Auto Responder (Android)
 
-## What it does
-- Listens for ChatGPT Android notifications through Android's Notification Listener service.
+## Chat Profile Manager
+- Saves multiple chat profiles with a display name and ChatGPT conversation URL.
+- Add a continuation chat, update a profile URL, activate one profile, and archive old profiles without deleting them.
+- The active profile name is the only identity used by the notification listener.
+- URLs are saved for profile organization. Android ChatGPT notifications do not reliably expose conversation URLs or IDs, so a saved URL cannot prove which conversation generated a notification.
+
+## Safety
 - AUTO is off by default.
-- Sends the exact reply `3` only when a configured target phrase appears in notification chat identity metadata (title, subtitle, or conversation title).
-- Does not match the message body to identify the chat. This is intentionally fail-closed: if Android does not expose the conversation name, the app will not reply.
-- If an APK build, install, or hands-on phone test is requested, it alerts the user and does not send `3`.
-- Can continue listening after the app window is closed, provided notification access remains enabled and Android/OEM battery management does not stop the service.
+- Sends exactly `3` only if the active profile name appears in notification identity metadata (title, subtitle, or conversation title).
+- Never identifies a chat from the message body.
+- If chat identity is missing or uncertain, it does nothing.
+- APK build/install/device-test requests trigger an alert and never send `3`.
+- Uses notification RemoteInput only when ChatGPT provides a reply action; otherwise it alerts.
 
 ## Setup
-1. Run the GitHub Actions workflow **Build Android APK**.
-2. Download the `ChatGPT-Auto-Responder-debug` artifact and install the APK.
-3. Grant notification permission and enable Notification Access.
-4. Enter the exact target chat name as it appears in notification metadata.
-5. Keep AUTO off for initial checks. Enable it only after confirming the notification identifies the correct chat and provides a reply action.
-6. For background reliability, open the battery optimization settings and allow the app to run without battery restrictions if your phone offers that option.
+1. Download the latest successful `ChatGPT-Auto-Responder-debug` artifact from GitHub Actions and install it.
+2. Grant notification permission and enable Notification Access.
+3. Add a chat profile with its recognizable title and copied ChatGPT conversation URL.
+4. Select it and tap **Сонгосон профайлыг идэвхжүүлэх**.
+5. Keep AUTO off until notification identity and reply behavior are verified on the phone.
+6. Allow background operation in Android battery settings if available. Do not Force stop the app.
 
-## Important limitations
-- Android notification metadata may not contain the ChatGPT conversation title. If it does not, this strict version will not send a reply. This is safer than replying in the wrong chat.
-- ChatGPT may not expose a notification RemoteInput reply action. If absent, the app cannot reply from the notification.
-- Closing the app window is different from using Android **Force stop**. Force stop prevents background components from running until the app is opened again.
-- Real notification behavior must be verified on the target phone. A successful APK build does not prove notification reply works.
+A successful APK build does not prove notification replies work. The Android app may omit chat identity metadata or a RemoteInput action; the app intentionally fails closed.
