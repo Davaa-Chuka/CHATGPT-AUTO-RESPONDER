@@ -23,6 +23,16 @@ class ChatWebViewActivity : Activity() {
     private var baselineReady = false
     private var lastAssistantText = ""
     private var lastNoticeKey = ""
+    private var pendingUserMessage = ""
+    private var pendingSinceMs = 0L
+    private var hourlyAlertSent = false
+    private val pendingReplyAlert = Runnable {
+        if (pendingUserMessage.isNotBlank() && !hourlyAlertSent) {
+            hourlyAlertSent = true
+            StatusNotifications.show(this, "1 цаг хариу илгээгдсэнгүй", "$chatName: шинэ мессежид автомат 3 илгээсэн баталгаа 1 цагийн турш алга. Аппын ажиллагааг шалгана уу.", 8120)
+            if (::status.isInitialized) status.append("\nАНХААРУУЛГА: 1 цаг өнгөрсөн ч автомат 3 илгээсэн баталгаа алга.")
+        }
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -136,22 +146,36 @@ class ChatWebViewActivity : Activity() {
             StatusNotifications.show(this, "Мониторинг зогслоо", "$chatName: чатны URL өөрчлөгдсөн тул аюулгүй байдлаар зогсоолоо.", 8111)
             return
         }
-        val js = """(function(){const a=[...document.querySelectorAll('[data-message-author-role="assistant"]')];return a.length?a[a.length-1].innerText||'':''})()"""
+        val js = """(function(){
+            const nodes=[...document.querySelectorAll('[data-message-author-role]')];
+            const users=nodes.filter(x=>x.getAttribute('data-message-author-role')==='user');
+            const u=users.length?users[users.length-1]:null;
+            return JSON.stringify({user:u?(u.innerText||'').trim():'',count:nodes.length});
+        })()"""
         web.evaluateJavascript(js) { raw ->
-            val latest = decodeJs(raw).trim()
-            if (!baselineReady) {
-                lastAssistantText = latest
-                baselineReady = true
-                return@evaluateJavascript
-            }
-            if (latest.isNotBlank() && latest != lastAssistantText) {
-                lastAssistantText = latest
-                val key = latest.hashCode().toString()
-                if (key != lastNoticeKey) {
-                    lastNoticeKey = key
-                    status.text = "ШИНЭ МЕССЕЖ ИЛЭРЛЭЭ\n${latest.take(350)}\nТөлөв: зөвхөн илрүүлсэн; 3 автоматаар илгээгээгүй."
-                    StatusNotifications.show(this, "Шинэ хариу илэрлээ", "$chatName: шинэ assistant мессеж илэрлээ. 3 хараахан илгээгээгүй.", 8112)
+            try {
+                val o = org.json.JSONObject(decodeJs(raw))
+                val latestUser = o.optString("user").trim()
+                if (!baselineReady) {
+                    pendingUserMessage = latestUser
+                    baselineReady = true
+                    return@evaluateJavascript
                 }
+                if (latestUser.isNotBlank() && latestUser != pendingUserMessage) {
+                    pendingUserMessage = latestUser
+                    pendingSinceMs = System.currentTimeMillis()
+                    hourlyAlertSent = false
+                    handler.removeCallbacks(pendingReplyAlert)
+                    handler.postDelayed(pendingReplyAlert, 60L * 60L * 1000L)
+                    val key = latestUser.hashCode().toString()
+                    if (key != lastNoticeKey) {
+                        lastNoticeKey = key
+                        status.text = "ШИНЭ ХЭРЭГЛЭГЧИЙН МЕССЕЖ ИЛЭРЛЭЭ\n${latestUser.take(300)}\n1 цагийн хариуны хяналт эхэллээ. Автомат 3 одоогоор холбогдоогүй."
+                        StatusNotifications.show(this, "Шинэ мессеж илэрлээ", "$chatName: шинэ хэрэглэгчийн мессеж илэрсэн. 1 цагийн дотор автомат хариу баталгаажаагүй бол сануулна.", 8112)
+                    }
+                }
+            } catch (_: Exception) {
+                StatusNotifications.show(this, "Мессеж шалгах алдаа", "$chatName: шинэ мессежийн төлөвийг уншиж чадсангүй.", 8114)
             }
         }
     }
@@ -174,6 +198,7 @@ class ChatWebViewActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(poll)
+        handler.removeCallbacks(pendingReplyAlert)
         web.stopLoading()
         web.destroy()
         super.onDestroy()
