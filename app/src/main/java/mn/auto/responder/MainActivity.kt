@@ -3,6 +3,8 @@ package mn.auto.responder
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.widget.*
 
@@ -48,5 +50,9 @@ class MainActivity : Activity() {
             setPadding(0, 22, 0, 0)
         })
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1001)
+        }
     }
 }
