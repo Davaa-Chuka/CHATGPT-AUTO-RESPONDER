@@ -61,12 +61,16 @@ class MainActivity : Activity() {
             }
         }
         val auto=Switch(this).apply { text="Автомат хариу (AUTO)"; isChecked=prefs.getBoolean("enabled",false) }; root.addView(auto)
+        auto.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("enabled",checked).apply()
+            refreshStatus()
+        }
         status=TextView(this).apply { textSize=14f; setPadding(0,12,0,12) }; root.addView(status)
         root.addView(Button(this).apply { text="Мэдэгдэл унших зөвшөөрөл нээх"; setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } })
         root.addView(Button(this).apply { text="Батарейн тохиргоо нээх"; setOnClickListener { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
         root.addView(Button(this).apply {
             text="AUTO тохиргоог хадгалах"
-            setOnClickListener { prefs.edit().putBoolean("enabled",auto.isChecked).apply(); refreshStatus(); Toast.makeText(this@MainActivity,"Хадгаллаа",Toast.LENGTH_SHORT).show() }
+            setOnClickListener { prefs.edit().putBoolean("enabled",auto.isChecked).apply(); refreshStatus(); Toast.makeText(this@MainActivity,"AUTO төлөв хадгалагдлаа",Toast.LENGTH_SHORT).show() }
         })
         root.addView(TextView(this).apply {
             text="АНХААР: URL нь профайл хадгалах/солиход зориулагдсан. Android мэдэгдэл тухайн ярианы URL эсвэл ID-г найдвартай дамжуулдаггүй тул URL-аар мэдэгдлийг баталгаажуулах боломжгүй. Автомат 3-г зөвхөн идэвхтэй профайлын нэр мэдэгдлийн гарчиг, дэд гарчиг эсвэл conversation title-д таарсан үед л илгээхийг оролдоно. Нэр танигдахгүй бол илгээхгүй. APK угсрах, суулгах, утсан дээр турших шаардлагатай үед 3 илгээхгүй."
