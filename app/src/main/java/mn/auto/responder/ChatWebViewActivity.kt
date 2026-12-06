@@ -2,6 +2,7 @@ package mn.auto.responder
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
@@ -77,17 +78,21 @@ class ChatWebViewActivity : Activity() {
             setOnClickListener {
                 monitoring = !monitoring
                 if (monitoring) {
-                    baselineReady = false
-                    lastAssistantText = ""
-                    startBaseline()
-                    handler.removeCallbacks(poll)
-                    handler.post(poll)
-                    status.append("\nМониторинг эхэллээ: 5 секунд тутам шалгана. Зөвхөн энэ дэлгэц нээлттэй үед.")
-                    StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг эхэллээ", "$chatName: энэ дэлгэц нээлттэй үед 5 секунд тутам шалгана.", 8110)
+                    val serviceIntent = Intent(this@ChatWebViewActivity, ChatMonitorService::class.java)
+                    serviceIntent.putExtra("chat_url", registeredUrl)
+                    serviceIntent.putExtra("chat_name", chatName)
+                    try {
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                        status.append("\nАрын мониторингийн үйлчилгээ эхлүүлэх хүсэлт илгээлээ.")
+                    } catch (e: Exception) {
+                        monitoring = false
+                        status.append("\nАрын үйлчилгээ эхэлсэнгүй: ${e.message}")
+                        StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг эхэлсэнгүй", "$chatName: Android үйлчилгээ эхлүүлж чадсангүй.", 8110)
+                    }
                 } else {
-                    handler.removeCallbacks(poll)
-                    status.append("\nМониторинг зогслоо.")
-                    StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг зогслоо", "$chatName: шалгалт зогссон.", 8110)
+                    stopService(Intent(this@ChatWebViewActivity, ChatMonitorService::class.java))
+                    status.append("\nАрын мониторинг зогсоох хүсэлт илгээлээ.")
+                    StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг зогслоо", "$chatName: шалгалт зогсоох хүсэлт илгээлээ.", 8110)
                 }
             }
         })
