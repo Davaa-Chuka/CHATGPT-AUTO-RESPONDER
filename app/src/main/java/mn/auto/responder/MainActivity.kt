@@ -120,6 +120,7 @@ class MainActivity : Activity() {
         val list=Settings.Secure.getString(contentResolver,"enabled_notification_listeners").orEmpty()
         val access=list.contains(ComponentName(this,ChatNotificationListener::class.java).flattenToString())
         val p=getSharedPreferences("settings",MODE_PRIVATE)
-        val diagnostic=p.getString("last_diagnostic","Одоогоор зорилтот мэдэгдэл бүртгэгдээгүй.")\n        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nМэдэгдэл унших эрх: "+(if(access)"ОЛГОГДСОН" else "ОЛГООГҮЙ")+"\nAUTO: "+(if(p.getBoolean("enabled",false))"АСААЛТТАЙ" else "УНТРААЛТТАЙ")+"\nСүүлийн оношилгоо: "+diagnostic
+        val diagnostic=p.getString("last_diagnostic","Одоогоор зорилтот мэдэгдэл бүртгэгдээгүй.")
+        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nМэдэгдэл унших эрх: "+(if(access)"ОЛГОГДСОН" else "ОЛГООГҮЙ")+"\nAUTO: "+(if(p.getBoolean("enabled",false))"АСААЛТТАЙ" else "УНТРААЛТТАЙ")+"\nСүүлийн оношилгоо: "+diagnostic
     }
 }
