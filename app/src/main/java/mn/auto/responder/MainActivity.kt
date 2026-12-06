@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.net.Uri
+import android.provider.Settings
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
