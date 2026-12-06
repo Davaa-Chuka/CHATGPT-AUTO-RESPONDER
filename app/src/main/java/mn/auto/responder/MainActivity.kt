@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.net.Uri
 import android.os.Build
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -39,6 +40,16 @@ class MainActivity : Activity() {
         urlInput=EditText(this).apply { hint="ChatGPT URL (https://chatgpt.com/c/...)"; setSingleLine(true) }; root.addView(urlInput)
         root.addView(Button(this).apply { text="Шинэ чат нэмэх / холбоос солих"; setOnClickListener { saveProfile() } })
         root.addView(Button(this).apply { text="Сонгосон профайлыг идэвхжүүлэх"; setOnClickListener { activate() } })
+        root.addView(Button(this).apply {
+            text="Сонгосон чатыг ChatGPT дээр нээх"
+            setOnClickListener {
+                val i=spinner.selectedItemPosition
+                val url=if(i in profiles.indices) profiles[i].optString("url") else ""
+                if(url.isBlank()) Toast.makeText(this@MainActivity,"Энэ профайлд URL хадгалаагүй байна.",Toast.LENGTH_SHORT).show()
+                else try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                catch(_:Exception) { Toast.makeText(this@MainActivity,"Холбоос нээж чадсангүй.",Toast.LENGTH_SHORT).show() }
+            }
+        })
         root.addView(Button(this).apply { text="Хуучин профайлыг архивлах"; setOnClickListener { archive() } })
         spinner.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
