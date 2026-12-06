@@ -8,78 +8,103 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var spinner: Spinner
+    private lateinit var nameInput: EditText
+    private lateinit var urlInput: EditText
+    private val profiles = mutableListOf<JSONObject>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val p = getSharedPreferences("settings", MODE_PRIVATE)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 28, 28, 24)
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        loadProfiles()
+        if (profiles.isEmpty()) {
+            val legacy = prefs.getString("chat_keyword", "PO DUAL ENGINE ANALYZER").orEmpty()
+            profiles.add(JSONObject().put("name", legacy).put("url", "").put("archived", false))
+            prefs.edit().putString("chat_profiles", encode()).putString("active_chat_name", legacy).apply()
         }
-        root.addView(TextView(this).apply { text = "ChatGPT Auto Responder"; textSize = 24f })
+        val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,24,24,24) }
+        root.addView(TextView(this).apply { text="ChatGPT Auto Responder"; textSize=24f })
         root.addView(TextView(this).apply {
-            text = "Зөвхөн мэдэгдэл дээрх чатны нэр таарсан үед хариулахыг оролдоно. Чатны нэр танигдахгүй бол 3 илгээхгүй."
-            textSize = 15f
-            setPadding(0, 14, 0, 16)
+            text="Олон чатны нэр, холбоос хадгална. Шинэ үргэлжлэл чат үүсгэхэд нэмээд идэвхжүүлнэ. Хуучин профайлыг устгалгүй архивлана."
+            textSize=14f; setPadding(0,12,0,12)
         })
-        val chat = EditText(this).apply {
-            hint = "Зорилтот чатны нэр (PO DUAL ENGINE ANALYZER)"
-            setSingleLine(true)
-            setText(p.getString("chat_keyword", "PO DUAL ENGINE ANALYZER"))
-        }
-        root.addView(chat)
-        val enabled = Switch(this).apply {
-            text = "Автомат хариу (AUTO)"
-            isChecked = p.getBoolean("enabled", false)
-        }
-        root.addView(enabled)
-        status = TextView(this).apply { textSize = 14f; setPadding(0, 12, 0, 12) }
-        root.addView(status)
-        root.addView(Button(this).apply {
-            text = "Мэдэгдэл унших зөвшөөрөл нээх"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        })
-        root.addView(Button(this).apply {
-            text = "Батарейн хязгаарлалтын тохиргоо"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-        })
-        root.addView(Button(this).apply {
-            text = "Тохиргоо хадгалах"
-            setOnClickListener {
-                p.edit().putString("chat_keyword", chat.text.toString().trim())
-                    .putBoolean("enabled", enabled.isChecked).apply()
-                Toast.makeText(this@MainActivity, "Тохиргоо хадгалагдлаа", Toast.LENGTH_SHORT).show()
-                refreshStatus()
+        root.addView(TextView(this).apply { text="Хадгалсан чат профайл" })
+        spinner=Spinner(this); root.addView(spinner)
+        nameInput=EditText(this).apply { hint="Чатын нэр"; setSingleLine(true) }; root.addView(nameInput)
+        urlInput=EditText(this).apply { hint="ChatGPT URL (https://chatgpt.com/c/...)"; setSingleLine(true) }; root.addView(urlInput)
+        root.addView(Button(this).apply { text="Шинэ чат нэмэх / холбоос солих"; setOnClickListener { saveProfile() } })
+        root.addView(Button(this).apply { text="Сонгосон профайлыг идэвхжүүлэх"; setOnClickListener { activate() } })
+        root.addView(Button(this).apply { text="Хуучин профайлыг архивлах"; setOnClickListener { archive() } })
+        spinner.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position:Int, id:Long) {
+                if(position in profiles.indices) {
+                    nameInput.setText(profiles[position].optString("name"))
+                    urlInput.setText(profiles[position].optString("url"))
+                }
             }
+        }
+        val auto=Switch(this).apply { text="Автомат хариу (AUTO)"; isChecked=prefs.getBoolean("enabled",false) }; root.addView(auto)
+        status=TextView(this).apply { textSize=14f; setPadding(0,12,0,12) }; root.addView(status)
+        root.addView(Button(this).apply { text="Мэдэгдэл унших зөвшөөрөл нээх"; setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } })
+        root.addView(Button(this).apply { text="Батарейн тохиргоо нээх"; setOnClickListener { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
+        root.addView(Button(this).apply {
+            text="AUTO тохиргоог хадгалах"
+            setOnClickListener { prefs.edit().putBoolean("enabled",auto.isChecked).apply(); refreshStatus(); Toast.makeText(this@MainActivity,"Хадгаллаа",Toast.LENGTH_SHORT).show() }
         })
         root.addView(TextView(this).apply {
-            text = "АРЫН ГОРИМ: Зөвшөөрөл өгч AUTO-г асаасны дараа аппын цонхыг хаасан ч Android мэдэгдлийн үйлчилгээг ажиллуулж чадна. Аппыг Force stop хийхгүй байх, батарейн тохиргоонд хязгаарлахгүй болгохыг зөвлөе. Утасны үйлдвэрлэгчээс шалтгаалан арын ажиллагааг тусад нь зөвшөөрөх шаардлагатай байж болно.\n\nАЮУЛГҮЙ ГОРИМ: APK угсрах, суулгах, утсан дээр турших шаардлагатай мессежид 3 илгээхгүй; танд мэдэгдэнэ."
-            textSize = 13f
-            setPadding(0, 18, 0, 0)
+            text="АНХААР: URL нь профайл хадгалах/солиход зориулагдсан. Android мэдэгдэл тухайн ярианы URL эсвэл ID-г найдвартай дамжуулдаггүй тул URL-аар мэдэгдлийг баталгаажуулах боломжгүй. Автомат 3-г зөвхөн идэвхтэй профайлын нэр мэдэгдлийн гарчиг, дэд гарчиг эсвэл conversation title-д таарсан үед л илгээхийг оролдоно. Нэр танигдахгүй бол илгээхгүй. APK угсрах, суулгах, утсан дээр турших шаардлагатай үед 3 илгээхгүй."
+            textSize=13f; setPadding(0,18,0,0)
         })
         setContentView(ScrollView(this).apply { addView(root) })
-        refreshStatus()
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1001)
-        }
+        refreshSpinner(); refreshStatus()
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"),1001)
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::status.isInitialized) refreshStatus()
+    private fun loadProfiles() {
+        try { val a=JSONArray(getSharedPreferences("settings",MODE_PRIVATE).getString("chat_profiles","[]")); for(i in 0 until a.length()) profiles.add(a.getJSONObject(i)) } catch(_:Exception) {}
     }
-
-    private fun refreshStatus() {
-        val enabledListeners = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
-        val component = ComponentName(this, ChatNotificationListener::class.java)
-        val hasAccess = enabledListeners.contains(component.flattenToString())
-        val auto = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("enabled", false)
-        status.text = "Мэдэгдэл унших эрх: " + (if (hasAccess) "ОЛГОГДСОН" else "ОЛГООГҮЙ") +
-            "\nAUTO: " + (if (auto) "АСААЛТТАЙ" else "УНТРААЛТТАЙ") +
-            "\nЧат таних: зөвхөн мэдэгдлийн гарчиг/дэд гарчигт шалгана."
+    private fun encode()=JSONArray().apply { profiles.forEach { put(it) } }.toString()
+    private fun refreshSpinner() {
+        val active=getSharedPreferences("settings",MODE_PRIVATE).getString("active_chat_name","")
+        spinner.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,profiles.map { (if(it.optBoolean("archived")) "АРХИВ · " else "")+it.optString("name") })
+        val i=profiles.indexOfFirst { it.optString("name")==active && !it.optBoolean("archived") }; if(i>=0) spinner.setSelection(i)
+    }
+    private fun saveProfile() {
+        val name=nameInput.text.toString().trim(); val url=urlInput.text.toString().trim()
+        if(name.isBlank()){nameInput.error="Чатын нэр оруулна уу";return}
+        if(url.isNotBlank() && !(url.startsWith("https://chatgpt.com/c/")||url.startsWith("https://chat.openai.com/c/"))){urlInput.error="ChatGPT conversation URL оруулна уу";return}
+        val i=profiles.indexOfFirst { it.optString("name").equals(name,true) }
+        val p=JSONObject().put("name",name).put("url",url).put("archived",false)
+        if(i>=0) profiles[i]=p else profiles.add(p)
+        getSharedPreferences("settings",MODE_PRIVATE).edit().putString("chat_profiles",encode()).apply()
+        refreshSpinner(); Toast.makeText(this,"Профайл хадгаллаа. Идэвхжүүлэх товч дарна уу.",Toast.LENGTH_LONG).show()
+    }
+    private fun activate() {
+        val i=spinner.selectedItemPosition
+        if(i !in profiles.indices || profiles[i].optBoolean("archived")) { Toast.makeText(this,"Архивласан профайлыг идэвхжүүлэхгүй.",Toast.LENGTH_SHORT).show();return }
+        val n=profiles[i].optString("name")
+        getSharedPreferences("settings",MODE_PRIVATE).edit().putString("active_chat_name",n).putString("chat_keyword",n).apply()
+        refreshStatus(); Toast.makeText(this,"Идэвхтэй чат: $n",Toast.LENGTH_LONG).show()
+    }
+    private fun archive() {
+        val i=spinner.selectedItemPosition; if(i !in profiles.indices)return
+        val active=getSharedPreferences("settings",MODE_PRIVATE).getString("active_chat_name","")
+        if(profiles[i].optString("name")==active){Toast.makeText(this,"Эхлээд өөр чат идэвхжүүлнэ үү.",Toast.LENGTH_LONG).show();return}
+        profiles[i].put("archived",true)
+        getSharedPreferences("settings",MODE_PRIVATE).edit().putString("chat_profiles",encode()).apply(); refreshSpinner()
+    }
+    override fun onResume(){super.onResume();if(::status.isInitialized)refreshStatus()}
+    private fun refreshStatus(){
+        val list=Settings.Secure.getString(contentResolver,"enabled_notification_listeners").orEmpty()
+        val access=list.contains(ComponentName(this,ChatNotificationListener::class.java).flattenToString())
+        val p=getSharedPreferences("settings",MODE_PRIVATE)
+        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nМэдэгдэл унших эрх: "+(if(access)"ОЛГОГДСОН" else "ОЛГООГҮЙ")+"\nAUTO: "+(if(p.getBoolean("enabled",false))"АСААЛТТАЙ" else "УНТРААЛТТАЙ")
     }
 }
