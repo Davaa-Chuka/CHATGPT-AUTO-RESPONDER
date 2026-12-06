@@ -23,3 +23,11 @@
 6. Allow background operation in Android battery settings if available. Do not Force stop the app.
 
 A successful APK build does not prove notification replies work. The Android app may omit chat identity metadata or a RemoteInput action; the app intentionally fails closed.
+
+
+## APK download skip rule (new)
+- `MessageReplyPolicy.shouldSendAutomaticThree(messageBody)` is the message-body rule for the intended conversation reader.
+- If the actual message contains a direct `.apk` download URL, an APK download path, or a URL explicitly described as an APK download, the policy returns `false`: do not send `3`.
+- For an ordinary non-empty message without an APK download link, the policy returns `true`.
+- This is only the content decision rule. It does not itself read a ChatGPT conversation or send a reply.
+- The existing notification-listener implementation is not the required background conversation reader/sender and must not be represented as satisfying that requirement. The policy must be called by the eventual registered-conversation message reader before any reply is sent.
