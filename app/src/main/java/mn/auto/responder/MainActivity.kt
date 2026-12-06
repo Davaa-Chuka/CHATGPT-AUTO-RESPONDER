@@ -50,6 +50,20 @@ class MainActivity : Activity() {
                 catch(_:Exception) { Toast.makeText(this@MainActivity,"Холбоос нээж чадсангүй.",Toast.LENGTH_SHORT).show() }
             }
         })
+        root.addView(Button(this).apply {
+            text="WebView туршилтын чатыг нээх"
+            setOnClickListener {
+                val i = spinner.selectedItemPosition
+                val url = if (i in profiles.indices) profiles[i].optString("url") else ""
+                if (url.isBlank()) Toast.makeText(this@MainActivity, "Эхлээд чатын URL хадгална уу.", Toast.LENGTH_SHORT).show()
+                else {
+                    val intent = Intent(this@MainActivity, ChatWebViewActivity::class.java)
+                    intent.putExtra("chat_url", url)
+                    intent.putExtra("chat_name", profiles[i].optString("name"))
+                    startActivity(intent)
+                }
+            }
+        })
         root.addView(Button(this).apply { text="Хуучин профайлыг архивлах"; setOnClickListener { archive() } })
         spinner.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
