@@ -1,13 +1,9 @@
 package mn.auto.responder
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.net.Uri
-import android.os.Build
-import android.content.pm.PackageManager
-import android.provider.Settings
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,7 +76,6 @@ class MainActivity : Activity() {
             refreshStatus()
         }
         status=TextView(this).apply { textSize=14f; setPadding(0,12,0,12) }; root.addView(status)
-        root.addView(Button(this).apply { text="Мэдэгдэл унших зөвшөөрөл нээх"; setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } })
         root.addView(Button(this).apply { text="Батарейн тохиргоо нээх"; setOnClickListener { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
         root.addView(Button(this).apply {
             text="AUTO тохиргоог хадгалах"
@@ -92,8 +87,6 @@ class MainActivity : Activity() {
         })
         setContentView(ScrollView(this).apply { addView(root) })
         refreshSpinner(); refreshStatus()
-        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"),1001)
     }
 
     private fun loadProfiles() {
@@ -131,10 +124,7 @@ class MainActivity : Activity() {
     }
     override fun onResume(){super.onResume();if(::status.isInitialized)refreshStatus()}
     private fun refreshStatus(){
-        val list=Settings.Secure.getString(contentResolver,"enabled_notification_listeners").orEmpty()
-        val access=list.contains(ComponentName(this,ChatNotificationListener::class.java).flattenToString())
         val p=getSharedPreferences("settings",MODE_PRIVATE)
-        val diagnostic=p.getString("last_diagnostic","Одоогоор зорилтот мэдэгдэл бүртгэгдээгүй.")
-        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nМэдэгдэл унших эрх: "+(if(access)"ОЛГОГДСОН" else "ОЛГООГҮЙ")+"\nAUTO: "+(if(p.getBoolean("enabled",false))"АСААЛТТАЙ" else "УНТРААЛТТАЙ")+"\nСүүлийн оношилгоо: "+diagnostic
+        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nWebView туршилт: URL нээж, мессежийн DOM шалгана.\nАвтомат хариу: хараахан холбогдоогүй."
     }
 }
