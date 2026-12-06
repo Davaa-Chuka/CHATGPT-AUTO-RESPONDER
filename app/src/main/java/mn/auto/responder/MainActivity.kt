@@ -1,6 +1,9 @@
 package mn.auto.responder
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import android.net.Uri
@@ -10,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : Activity() {
+    private val notificationPermissionRequest = 7301
     private lateinit var status: TextView
     private lateinit var spinner: Spinner
     private lateinit var nameInput: EditText
@@ -77,6 +81,10 @@ class MainActivity : Activity() {
             refreshStatus()
         }
         status=TextView(this).apply { textSize=14f; setPadding(0,12,0,12) }; root.addView(status)
+        root.addView(Button(this).apply {
+            text="МЭДЭГДЭЛ ЗӨВШӨӨРӨХ / ШАЛГАХ"
+            setOnClickListener { enableStatusNotifications() }
+        })
         root.addView(Button(this).apply { text="Батарейн тохиргоо нээх"; setOnClickListener { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } })
         root.addView(Button(this).apply {
             text="AUTO тохиргоог хадгалах"
@@ -124,6 +132,29 @@ class MainActivity : Activity() {
         getSharedPreferences("settings",MODE_PRIVATE).edit().putString("chat_profiles",encode()).apply(); refreshSpinner()
     }
     override fun onResume(){super.onResume();if(::status.isInitialized)refreshStatus()}
+    private fun enableStatusNotifications() {
+        StatusNotifications.createChannel(this)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationPermissionRequest)
+        } else {
+            StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. Автомат хариу илгээх функц хараахан холбогдоогүй байна.", 7302)
+            Toast.makeText(this, "Мэдэгдлийн туршилт илгээгдлээ.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notificationPermissionRequest) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. Автомат хариу илгээх функц хараахан холбогдоогүй байна.", 7302)
+                Toast.makeText(this, "Мэдэгдэл зөвшөөрөгдлөө.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Мэдэгдэл зөвшөөрөөгүй тул төлөвийн мэдэгдэл ирэхгүй.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun refreshStatus(){
         val p=getSharedPreferences("settings",MODE_PRIVATE)
         status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nWebView туршилт: URL нээж, мессежийн DOM шалгана.\nАвтомат хариу: хараахан холбогдоогүй."
