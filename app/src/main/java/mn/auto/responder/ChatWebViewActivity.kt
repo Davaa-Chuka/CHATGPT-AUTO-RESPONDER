@@ -18,6 +18,8 @@ class ChatWebViewActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra("chat_url").orEmpty()
+        val chatName = intent.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }
+        StatusNotifications.createChannel(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(8,8,8,8) }
         status = TextView(this).apply { text = "ChatGPT WebView оношилгоо"; textSize = 13f; setPadding(4,4,4,4) }
         val statusScroll = ScrollView(this).apply {
@@ -40,7 +42,10 @@ class ChatWebViewActivity : Activity() {
         root.addView(Button(this).apply { text = "Чат шалгах"; setOnClickListener { inspect() } })
         setContentView(root)
         if (url.startsWith("https://chatgpt.com/c/") || url.startsWith("https://chat.openai.com/c/")) web.loadUrl(url)
-        else status.text = "Буруу ChatGPT URL"
+        else {
+            status.text = "Буруу ChatGPT URL"
+            StatusNotifications.show(this, "Холбоосын алдаа", "$chatName: ChatGPT URL буруу байна.", 8102)
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
