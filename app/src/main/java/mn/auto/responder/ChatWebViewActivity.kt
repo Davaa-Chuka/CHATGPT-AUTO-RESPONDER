@@ -18,7 +18,7 @@ class ChatWebViewActivity : Activity() {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra("chat_url").orEmpty()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(8,8,8,8) }
-        status = TextView(this).apply { text = "ChatGPT WebView туршилт"; textSize = 14f }
+        status = TextView(this).apply { text = "ChatGPT WebView оношилгоо"; textSize = 14f }
         root.addView(status)
         web = WebView(this)
         web.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -39,15 +39,54 @@ class ChatWebViewActivity : Activity() {
     }
 
     private fun inspect() {
-        val js = "(function(){const m=document.querySelector('main');const a=m?m.querySelectorAll('[data-message-author-role]'):[];const e=document.querySelector('#prompt-textarea,textarea,[contenteditable=true]');const x=a.length?a[a.length-1]:null;return JSON.stringify({url:location.href,count:a.length,role:x?x.getAttribute('data-message-author-role'):'',text:x?(x.innerText||'').slice(0,250):'',editor:!!e});})()"
+        val js = """
+            (function() {
+              const sels = [
+                '[data-message-author-role]',
+                '[data-testid^="conversation-turn-"]',
+                '[data-testid*="conversation-turn"]',
+                '[data-testid*="message"]',
+                'main article',
+                'main [data-testid]'
+              ];
+              const counts = {};
+              sels.forEach(s => { try { counts[s] = document.querySelectorAll(s).length; } catch(e) { counts[s] = -1; } });
+              const editors = Array.from(document.querySelectorAll(
+                '#prompt-textarea, textarea, [contenteditable="true"], [role="textbox"]'
+              )).filter(e => e.getClientRects().length);
+              const roleNodes = Array.from(document.querySelectorAll('[data-message-author-role]'));
+              const last = roleNodes.length ? roleNodes[roleNodes.length - 1] : null;
+              const main = document.querySelector('main');
+              const bodyText = (main || document.body).innerText || '';
+              return JSON.stringify({
+                url: location.href,
+                title: document.title,
+                main: !!main,
+                counts: counts,
+                editor: editors.length > 0,
+                visibleEditors: editors.length,
+                roleCount: roleNodes.length,
+                lastRole: last ? last.getAttribute('data-message-author-role') : '',
+                lastText: last ? (last.innerText || '').slice(0, 180) : '',
+                pageText: bodyText.slice(-700)
+              });
+            })()
+        """.trimIndent()
         web.evaluateJavascript(js) { raw ->
             try {
-                val o = org.json.JSONObject(org.json.JSONTokener(raw).nextValue().toString())
-                status.text = "URL: " + o.optString("url") + "\nМессеж: " + o.optInt("count") +
-                    "\nСүүлийн үүрэг: " + o.optString("role") +
-                    "\nБичих талбар: " + if(o.optBoolean("editor")) "илэрсэн" else "илрээгүй" +
-                    "\nТекст: " + o.optString("text")
-            } catch (_: Exception) { status.text = "Хуудасны бүтцийг уншиж чадсангүй." }
+                val decoded = org.json.JSONObject(org.json.JSONTokener(raw).nextValue().toString())
+                val counts = decoded.optJSONObject("counts")?.toString(2) ?: "{}"
+                status.text = "Хуудас: " + decoded.optString("title") +
+                    "\nURL зөв: " + decoded.optString("url").contains("/c/") +
+                    "\nmain хэсэг: " + decoded.optBoolean("main") +
+                    "\nБичих талбар: " + if(decoded.optBoolean("editor")) "илэрсэн" else "илрээгүй" +
+                    "\nМессежийн тоо: " + decoded.optInt("roleCount") +
+                    "\nСүүлийн үүрэг: " + decoded.optString("lastRole") +
+                    "\nЭлементүүдийн тоо:\n" + counts +
+                    "\nСүүлийн текстийн хэсэг:\n" + decoded.optString("pageText").takeLast(500)
+            } catch (_: Exception) {
+                status.text = "DOM оношилгооны хариуг уншиж чадсангүй. Дахин шалгана уу."
+            }
         }
     }
 
