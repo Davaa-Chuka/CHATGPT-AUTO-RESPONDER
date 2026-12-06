@@ -8,6 +8,7 @@ on:
       - '*.gradle'
       - 'settings.gradle'
       - '.github/workflows/build-apk.yml'
+      - 'README.md'
 permissions:
   contents: read
 jobs:
