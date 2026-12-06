@@ -18,28 +18,37 @@ class ChatNotificationListener : NotificationListenerService() {
         val n = sbn.notification
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+        val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString().orEmpty()
+        val target = prefs.getString("chat_keyword", "").orEmpty().trim()
+
+        // Fail closed: never match against message body, since another chat could mention the target name.
+        val chatIdentity = title + " " + subText + " " + conversationTitle
+        if (target.isBlank() || !chatIdentity.contains(target, ignoreCase = true)) return
+
         val body = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        val allText = "$title $body $big"
-        val keyword = prefs.getString("chat_keyword", "").orEmpty()
-        if (keyword.isBlank() || !allText.contains(keyword, ignoreCase = true)) return
+        val allText = title + " " + subText + " " + conversationTitle + " " + body + " " + big
 
         val manualTerms = listOf(
             "apk", "суулга", "суулгах", "утсан дээр турш", "утсандаа турш",
             "татаж турш", "install on your phone", "install the apk", "build the apk",
-            "download and install", "device test"
+            "download and install", "device test", "apk угсрах", "апп угсрах",
+            "утсан дээрээ шалга", "утсан дээр шалгах"
         )
         if (manualTerms.any { allText.contains(it, ignoreCase = true) }) {
             notifyUser("Таны оролцоо шаардлагатай", "APK угсрах/суулгах/утсан дээр турших шаардлагатай. Автомат 3 илгээгээгүй.")
             return
         }
 
-        val digest = sha("$title|$body|$big|${sbn.key}")
+        val digest = sha(title + "|" + subText + "|" + conversationTitle + "|" + body + "|" + big + "|" + sbn.key)
         if (prefs.getString("last_reply_hash", "") == digest) return
 
-        val replyAction = n.actions?.firstOrNull { it.remoteInputs?.isNotEmpty() == true }
+        val replyAction = n.actions?.firstOrNull { action ->
+            action.remoteInputs?.any { it.allowFreeFormInput } == true
+        }
         if (replyAction == null) {
-            notifyUser("Автомат хариу боломжгүй", "Энэ ChatGPT мэдэгдэлд шууд хариулах талбар алга. 3 илгээгээгүй.")
+            notifyUser("Автомат хариу боломжгүй", "Зорилтот чат танигдсан ч мэдэгдэлд шууд хариулах талбар алга. 3 илгээгээгүй.")
             return
         }
 
@@ -47,7 +56,9 @@ class ChatNotificationListener : NotificationListenerService() {
             val remoteInputs = replyAction.remoteInputs ?: return
             val fillIn = Intent()
             val results = Bundle()
-            remoteInputs.forEach { results.putCharSequence(it.resultKey, "3") }
+            remoteInputs.filter { it.allowFreeFormInput }.forEach {
+                results.putCharSequence(it.resultKey, "3")
+            }
             RemoteInput.addResultsToIntent(remoteInputs, fillIn, results)
             replyAction.actionIntent.send(this, 0, fillIn)
             prefs.edit().putString("last_reply_hash", digest).apply()
