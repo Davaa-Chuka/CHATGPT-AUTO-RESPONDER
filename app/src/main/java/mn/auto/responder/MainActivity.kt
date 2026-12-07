@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,24,24,24) }
         root.addView(TextView(this).apply { text="ChatGPT Auto Responder"; textSize=24f })
         root.addView(TextView(this).apply {
-            text="Олон чатны нэр, холбоос хадгална. Шинэ үргэлжлэл чат үүсгэхэд нэмээд идэвхжүүлнэ. Хуучин профайлыг устгалгүй архивлана."
+            text="Олон чатны нэр, холбоос хадгална. АНХААР: одоогийн арын мониторинг зөвхөн сонгосон нэг профайлыг шалгана; бусад хадгалсан профайлыг зэрэг эсвэл дарааллаар нь хараахан шалгахгүй. Хуучин профайлыг устгалгүй архивлана."
             textSize=14f; setPadding(0,12,0,12)
         })
         root.addView(TextView(this).apply { text="Хадгалсан чат профайл" })
@@ -188,6 +188,6 @@ class MainActivity : Activity() {
 
     private fun refreshStatus(){
         val p=getSharedPreferences("settings",MODE_PRIVATE)
-        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nWebView туршилт: URL нээж, мессежийн DOM шалгана.\nАвтомат хариу: хараахан холбогдоогүй."
+        val activeCount=profiles.count { !it.optBoolean("archived") }\n        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nХадгалсан идэвхтэй профайл: $activeCount\nАрын мониторинг: зөвхөн эхлүүлсэн нэг профайл.\nБусад профайлын ээлжит мониторинг: хараахан хэрэгжээгүй.\nАвтомат хариу 3: хараахан холбогдоогүй."
     }
 }
