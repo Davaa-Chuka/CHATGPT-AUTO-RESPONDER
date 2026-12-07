@@ -193,8 +193,12 @@ class ChatWebViewActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        // Stop only the Activity's visible diagnostic polling.
+        // ChatMonitorService owns background monitoring and must remain running.
         handler.removeCallbacks(poll)
-        if (monitoring) StatusNotifications.show(this, "Мониторинг түр зогслоо", "$chatName: дэлгэцээс гарахад WebView мониторинг түр зогсдог.", 8113)
+        if (monitoring) {
+            status.append("\nАппын дэлгэц далд орлоо. Арын мониторингийн үйлчилгээ тусдаа үргэлжилж байна; мэдэгдлийн төлөвөөр баталгаажуулна уу.")
+        }
     }
 
     override fun onResume() {
