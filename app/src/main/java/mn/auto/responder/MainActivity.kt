@@ -76,6 +76,7 @@ class MainActivity : Activity() {
                     val url=p.optString("url")
                     if(url.isBlank()) Toast.makeText(this@MainActivity,"Эхлээд ChatGPT URL хадгална уу.",Toast.LENGTH_SHORT).show()
                     else {
+                        prefs.edit().putBoolean("monitor_enabled", true).apply()
                         val serviceIntent=Intent(this@MainActivity,ChatMonitorService::class.java)
                         serviceIntent.putExtra("multi_profile_monitor",true)
                         try {
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text="АРЫН МОНИТОРИНГ ЗОГСООХ"
             setOnClickListener {
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
                 stopService(Intent(this@MainActivity,ChatMonitorService::class.java))
                 Toast.makeText(this@MainActivity,"Мониторинг зогсоох хүсэлт илгээлээ.",Toast.LENGTH_SHORT).show()
             }
