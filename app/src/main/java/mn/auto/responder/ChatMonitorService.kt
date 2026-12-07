@@ -30,8 +30,24 @@ class ChatMonitorService : Service() {
     override fun onCreate() { super.onCreate(); createChannel() }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        chatName = intent?.getStringExtra("chat_name") ?: chatName
-        chatUrl = intent?.getStringExtra("chat_url") ?: chatUrl
+        val state = getSharedPreferences("monitor_state", MODE_PRIVATE)
+        val suppliedUrl = intent?.getStringExtra("chat_url").orEmpty()
+        val suppliedName = intent?.getStringExtra("chat_name").orEmpty()
+        if (suppliedUrl.isNotBlank()) {
+            chatUrl = suppliedUrl
+            chatName = suppliedName.ifBlank { "Бүртгэсэн чат" }
+            // Keep the exact active target so Android can recreate this sticky service.
+            state.edit().putString("chat_url", chatUrl).putString("chat_name", chatName).apply()
+        } else {
+            chatUrl = state.getString("chat_url", "").orEmpty()
+            chatName = state.getString("chat_name", "Бүртгэсэн чат").orEmpty()
+            lastUserText = state.getString("last_user_text", "").orEmpty()
+            lastAssistantText = state.getString("last_assistant_text", "").orEmpty()
+            lastUserCount = state.getInt("last_user_count", 0)
+            pendingSince = state.getLong("pending_since", 0L)
+            oneHourAlerted = state.getBoolean("one_hour_alerted", false)
+            baselineReady = state.getBoolean("baseline_ready", false)
+        }
         if (!chatUrl.startsWith("https://chatgpt.com/c/") && !chatUrl.startsWith("https://chat.openai.com/c/")) {
             notifyUser("Мониторинг эхэлсэнгүй", "ChatGPT conversation URL буруу байна.")
             stopSelf(); return START_NOT_STICKY
@@ -106,6 +122,7 @@ class ChatMonitorService : Service() {
                 if (!baselineReady) {
                     lastUserText = user; lastAssistantText = assistant; lastUserCount = users
                     baselineReady = true
+                    persistMonitorState()
                     if (users == 0 && turns == 0) {
                         notifyUser("Мессеж DOM-оос илрээгүй", "$chatName: main=${o.optBoolean("main")}, editor=${o.optBoolean("editor")}, title=${o.optString("title")}, body=${o.optString("body").take(180)}. Мессеж илрүүлэлт баталгаажаагүй.")
                     } else {
@@ -116,18 +133,21 @@ class ChatMonitorService : Service() {
                     if (newUser) {
                         lastUserText = user; lastUserCount = users
                         pendingSince = System.currentTimeMillis(); oneHourAlerted = false
+                        persistMonitorState()
                         notifyUser("Шинэ чат мессеж илэрлээ", "$chatName: шинэ хэрэглэгчийн мессеж илэрлээ. Автомат 3 илгээх хараахан холбогдоогүй.")
                     }
                     if (assistant.isNotBlank() && assistant != lastAssistantText) {
                         lastAssistantText = assistant
                         if (pendingSince > 0L) {
                             pendingSince = 0L; oneHourAlerted = false
+                            persistMonitorState()
                             notifyUser("ChatGPT хариу илэрлээ", "$chatName: assistant-ийн шинэ хариу илэрлээ. Энэ нь автомат 3 илгээгдсэнийг батлахгүй.")
                         }
                     }
                     lastUserCount = users
                     if (pendingSince > 0L && !oneHourAlerted && System.currentTimeMillis()-pendingSince >= 3600000L) {
                         oneHourAlerted = true
+                        persistMonitorState()
                         notifyUser("1 цаг хариу баталгаажаагүй", "$chatName: шинэ мессежээс хойш 1 цаг өнгөрлөө. Автомат 3 илгээсэн баталгаа алга.")
                     }
                 }
@@ -136,6 +156,19 @@ class ChatMonitorService : Service() {
             }
             scheduleNext()
         }
+    }
+
+    private fun persistMonitorState() {
+        getSharedPreferences("monitor_state", MODE_PRIVATE).edit()
+            .putString("chat_url", chatUrl)
+            .putString("chat_name", chatName)
+            .putString("last_user_text", lastUserText)
+            .putString("last_assistant_text", lastAssistantText)
+            .putInt("last_user_count", lastUserCount)
+            .putLong("pending_since", pendingSince)
+            .putBoolean("one_hour_alerted", oneHourAlerted)
+            .putBoolean("baseline_ready", baselineReady)
+            .apply()
     }
 
     private fun scheduleNext() {
