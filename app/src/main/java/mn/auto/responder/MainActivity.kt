@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,24,24,24) }
         root.addView(TextView(this).apply { text="ChatGPT Auto Responder"; textSize=24f })
         root.addView(TextView(this).apply {
-            text="Олон чатны нэр, холбоос хадгална. АНХААР: одоогийн арын мониторинг зөвхөн сонгосон нэг профайлыг шалгана; бусад хадгалсан профайлыг зэрэг эсвэл дарааллаар нь хараахан шалгахгүй. Хуучин профайлыг устгалгүй архивлана."
+            text="Олон чатны нэр, холбоос хадгална. Арын мониторинг нь архивлаагүй, зөв URL-тай профайлуудыг нэг WebView ашиглан дарааллаар шалгана. Нэгэн зэрэг биш. Хуучин профайлыг устгалгүй архивлана."
             textSize=14f; setPadding(0,12,0,12)
         })
         root.addView(TextView(this).apply { text="Хадгалсан чат профайл" })
@@ -77,8 +77,7 @@ class MainActivity : Activity() {
                     if(url.isBlank()) Toast.makeText(this@MainActivity,"Эхлээд ChatGPT URL хадгална уу.",Toast.LENGTH_SHORT).show()
                     else {
                         val serviceIntent=Intent(this@MainActivity,ChatMonitorService::class.java)
-                        serviceIntent.putExtra("chat_url",url)
-                        serviceIntent.putExtra("chat_name",p.optString("name"))
+                        serviceIntent.putExtra("multi_profile_monitor",true)
                         try {
                             if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent) else startService(serviceIntent)
                             Toast.makeText(this@MainActivity,"Арын мониторинг эхлүүлэх хүсэлт илгээлээ. Мэдэгдлээр төлөвийг шалгана уу.",Toast.LENGTH_LONG).show()
