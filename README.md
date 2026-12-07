@@ -27,9 +27,10 @@ Monitor registered ChatGPT conversations and, when enabled, automatically send t
 6. Allow notifications and set the app's battery use to unrestricted / allow background activity in Android settings where available.
 
 ## Reliability limits
-- The app uses a foreground service, but Android/phone-vendor battery management, force stop, reboot, network loss, sign-in expiry, or ChatGPT website changes can interrupt monitoring. Continuous 24/7 operation cannot be guaranteed.
+- The app uses a foreground service and makes a best-effort restart after device reboot if monitoring was explicitly left enabled. Android/phone-vendor battery management, force stop, reboot restrictions, network loss, sign-in expiry, or ChatGPT website changes can still interrupt monitoring. Continuous 24/7 operation cannot be guaranteed.
 - Multiple profiles are checked sequentially. With more profiles, each individual chat is revisited less frequently.
 - This is browser UI automation through an authenticated WebView, not a supported ChatGPT API integration. ChatGPT may change its page structure; if the composer or message markers change, automatic sending fails closed and reports an error.
+- Assistant text must remain identical across two separate polling visits before the app considers it complete.
 - A successful unit test or APK build does not prove that a real ChatGPT conversation was read or that `3` was accepted. Real-device testing is required before relying on AUTO.
 - The app does not store the user's ChatGPT password. The user signs in directly to ChatGPT inside the WebView.
 
