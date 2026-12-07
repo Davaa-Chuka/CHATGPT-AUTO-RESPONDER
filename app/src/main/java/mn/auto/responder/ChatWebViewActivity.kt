@@ -132,11 +132,22 @@ class ChatWebViewActivity : Activity() {
             StatusNotifications.show(this, "Чат баталгаажаагүй", "$chatName: URL таарахгүй байна.", 8102)
             return
         }
-        val js = """(function(){const n=[...document.querySelectorAll('[data-message-author-role]')];const e=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"],[role="textbox"]')].filter(x=>x.getClientRects().length);const l=n.length?n[n.length-1]:null;return JSON.stringify({count:n.length,role:l?l.getAttribute('data-message-author-role'):'',text:l?(l.innerText||'').slice(0,300):'',editor:e.length>0,title:document.title})})()"""
+        val js = """(function(){
+          const norm=e=>(e?.innerText||e?.textContent||'').trim();
+          const roleNodes=[...document.querySelectorAll('[data-message-author-role]')];
+          const turns=[...document.querySelectorAll('[data-testid^="conversation-turn-"]')];
+          const articles=[...document.querySelectorAll('main article, article')];
+          const main=document.querySelector('main');
+          const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"],[role="textbox"]')].filter(x=>x.getClientRects().length);
+          const tail=norm(main).slice(-1800);
+          const turnInfo=turns.slice(-8).map((e,i)=>({testid:e.getAttribute('data-testid'),text:norm(e).slice(0,350),attrs:[...e.attributes].map(a=>a.name+'='+a.value).slice(0,12)}));
+          const roleInfo=roleNodes.slice(-8).map(e=>({role:e.getAttribute('data-message-author-role'),text:norm(e).slice(0,350)}));
+          return JSON.stringify({url:location.href,title:document.title,main:!!main,roleCount:roleNodes.length,turnCount:turns.length,articleCount:articles.length,editor:editors.length>0,turnInfo:turnInfo,roleInfo:roleInfo,mainTail:tail});
+        })()"""
         web.evaluateJavascript(js) { raw ->
             try {
                 val o = org.json.JSONObject(decodeJs(raw))
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nURL таарсан: тийм\nМессежийн тоо: ${o.optInt("count")}\nСүүлийн үүрэг: ${o.optString("role")}\nБичих талбар: ${o.optBoolean("editor")}\nСүүлийн текст: ${o.optString("text")}\nАвтомат хариу: илгээгээгүй."
+                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nURL таарсан: тийм\nRole тэмдэглэгээ: ${o.optInt("roleCount")}\nConversation turn: ${o.optInt("turnCount")}\nArticle: ${o.optInt("articleCount")}\nБичих талбар: ${o.optBoolean("editor")}\nСүүлийн чатын текст: ${o.optString("mainTail").takeLast(650)}\nTurn бүтэц: ${o.optJSONArray("turnInfo")?.toString()?.take(900)}\nАвтомат хариу: илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: ${o.optInt("count")} мессеж илэрлээ. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй."
