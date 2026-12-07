@@ -153,19 +153,49 @@ class ChatWebViewActivity : Activity() {
               cls:(typeof e.className==='string'?e.className:'').slice(0,90),direct:direct.slice(0,180),
               textLength:norm(e).length,visible:rect.width>0&&rect.height>0};
           }).filter(x=>x.visible&&x.direct.length>12).slice(-24):[];
+          const roots=[document];
+          const shadowHosts=[...document.querySelectorAll('*')].filter(e=>e.shadowRoot);
+          shadowHosts.forEach(e=>roots.push(e.shadowRoot));
+          const frameInfo=[...document.querySelectorAll('iframe')].map(f=>{
+            try{return {src:f.src||'',sameOrigin:!!f.contentDocument,body:f.contentDocument?norm(f.contentDocument.body).slice(-500):''}}
+            catch(e){return {src:f.src||'',sameOrigin:false,body:'cross-origin'};}
+          });
+          const deepSamples=[];
+          roots.forEach(root=>{
+            try{
+              [...root.querySelectorAll('*')].forEach(e=>{
+                const direct=[...e.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE)
+                  .map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();
+                if(direct.length>12){
+                  const rect=e.getBoundingClientRect();
+                  deepSamples.push({tag:e.tagName,role:e.getAttribute('role')||'',
+                    testid:e.getAttribute('data-testid')||'',cls:(typeof e.className==='string'?e.className:'').slice(0,100),
+                    direct:direct.slice(0,260),visible:rect.width>0&&rect.height>0});
+                }
+              });
+            }catch(e){}
+          });
           const mainText=norm(main),bodyText=norm(document.body);
           const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
-          return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,counts:counts,
-            loading:loading,editor:editors.length>0,editorCount:editors.length,mainText:mainText.slice(-1500),
-            bodyText:bodyText.slice(-1800),candidates:unique,textSamples:textSamples});
+          const extraCounts={conversationTurn:document.querySelectorAll('[data-testid*="conversation-turn"]').length,
+            messageClass:document.querySelectorAll('[class*="message"],[class*="markdown"]').length,
+            paragraphs:document.querySelectorAll('main p').length,dirAuto:document.querySelectorAll('main [dir="auto"]').length,
+            shadowHosts:shadowHosts.length,iframes:frameInfo.length};
+          return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,counts:counts,extraCounts:extraCounts,
+            loading:loading,editor:editors.length>0,editorCount:editors.length,mainText:mainText.slice(-1800),
+            bodyText:bodyText.slice(-2200),candidates:unique,textSamples:textSamples,
+            deepSamples:deepSamples.filter(x=>x.visible).slice(-35),frames:frameInfo});
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
                 val o = org.json.JSONObject(decodeJs(raw))
                 val counts = o.optJSONObject("counts")?.toString() ?: "тооллого алга"
                 val candidates = o.optJSONArray("candidates")?.toString()?.take(900) ?: "candidate алга"
-                val samples = o.optJSONArray("textSamples")?.toString()?.take(1800) ?: "text sample алга"
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nЧатын агуулга ачаалж байна: ${o.optBoolean("loading")}\nSelector тооллого: $counts\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(500)}\nBODY: ${o.optString("bodyText").takeLast(500)}\nDOM CANDIDATE: $candidates\nTEXT SAMPLE: $samples\nОношилгоо: 3 илгээгээгүй."
+                val samples = o.optJSONArray("textSamples")?.toString()?.take(900) ?: "text sample алга"
+                val deep = o.optJSONArray("deepSamples")?.toString()?.take(2400) ?: "deep sample алга"
+                val frames = o.optJSONArray("frames")?.toString()?.take(500) ?: "iframe алга"
+                val extra = o.optJSONObject("extraCounts")?.toString() ?: "нэмэлт тооллого алга"
+                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nАгуулга ачаалж байна: ${o.optBoolean("loading")}\nSelector: $counts\nНэмэлт: $extra\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(550)}\nBODY: ${o.optString("bodyText").takeLast(550)}\nCANDIDATE: $candidates\nTEXT: $samples\nDEEP TEXT: $deep\nIFRAME: $frames\nОношилгоо: 3 илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
