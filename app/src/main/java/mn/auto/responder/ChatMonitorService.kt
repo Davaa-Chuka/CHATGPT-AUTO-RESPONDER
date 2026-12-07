@@ -270,15 +270,14 @@ class ChatMonitorService : Service() {
           const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
           const streaming=buttons.some(b=>label(b).includes('stop generating')||label(b).includes('stop streaming')||label(b).includes('stop-button'));
           if(streaming) return JSON.stringify({status:'streaming'});
-          const editor=document.querySelector('#prompt-textarea') ||
-            document.querySelector('textarea') ||
-            document.querySelector('[contenteditable="true"][role="textbox"]') ||
-            document.querySelector('[contenteditable="true"]');
+          const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"]')].filter(e=>e.getClientRects().length>0);
+          const editor=editors.find(e=>e.id==='prompt-textarea') ||
+            editors.find(e=>e.getAttribute('role')==='textbox') || editors[0];
           if(!editor) return JSON.stringify({status:'no_editor'});
           const draft=(editor.innerText||editor.value||'').trim();
           if(draft.length>0) return JSON.stringify({status:'draft_present'});
           const send=document.querySelector('button[data-testid="send-button"]') ||
-            buttons.find(b=>/send prompt|send message/i.test(label(b)));
+            buttons.find(b=>b.getClientRects().length>0 && /send prompt|send message/i.test(label(b)));
           if(!send) return JSON.stringify({status:'no_send_button'});
           if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
           editor.focus();
@@ -291,8 +290,15 @@ class ChatMonitorService : Service() {
           }
           editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'3'}));
           editor.dispatchEvent(new Event('change',{bubbles:true}));
-          if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
-          send.click();
+          let tries=0;
+          const submitWhenReady=()=>{
+            if(!send.disabled && send.getAttribute('aria-disabled')!=='true'){
+              send.click();
+            } else if(++tries<8){
+              setTimeout(submitWhenReady,100);
+            }
+          };
+          setTimeout(submitWhenReady,100);
           return JSON.stringify({status:'clicked'});
         })()"""
 
