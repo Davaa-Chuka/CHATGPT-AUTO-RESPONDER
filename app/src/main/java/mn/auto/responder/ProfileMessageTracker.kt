@@ -10,7 +10,10 @@ data class ProfileMessageState(
     val lastUserCount: Int = 0,
     val pendingSinceMs: Long = 0L,
     val oneHourAlerted: Boolean = false,
-    val baselineReady: Boolean = false
+    val baselineReady: Boolean = false,
+    val pendingAutoReplyText: String = "",
+    val lastAutoReplyAssistantText: String = "",
+    val autoReplyAttempts: Int = 0
 )
 
 enum class ProfileMessageEvent { BASELINE, NEW_USER_MESSAGE, ASSISTANT_REPLY, NO_CHANGE }
@@ -41,31 +44,36 @@ object ProfileMessageTracker {
             )
         }
 
+        val assistantChanged = assistant.isNotBlank() && assistant != previous.lastAssistantText
         val newUser = user.isNotBlank() &&
             (user != previous.lastUserText || userCount > previous.lastUserCount)
+
+        // Prioritize a completed assistant response if the service missed an entire
+        // polling interval and both the user and assistant turns changed between polls.
+        if (assistantChanged) {
+            return Result(
+                previous.copy(
+                    lastUserText = user.ifBlank { previous.lastUserText },
+                    lastAssistantText = assistant,
+                    lastUserCount = userCount,
+                    pendingSinceMs = 0L,
+                    oneHourAlerted = false,
+                    pendingAutoReplyText = assistant,
+                    autoReplyAttempts = 0
+                ),
+                ProfileMessageEvent.ASSISTANT_REPLY
+            )
+        }
+
         if (newUser) {
             return Result(
                 previous.copy(
                     lastUserText = user,
-                    lastAssistantText = assistant.ifBlank { previous.lastAssistantText },
                     lastUserCount = userCount,
                     pendingSinceMs = nowMs,
                     oneHourAlerted = false
                 ),
                 ProfileMessageEvent.NEW_USER_MESSAGE
-            )
-        }
-
-        val assistantChanged = assistant.isNotBlank() && assistant != previous.lastAssistantText
-        if (assistantChanged) {
-            return Result(
-                previous.copy(
-                    lastAssistantText = assistant,
-                    lastUserCount = userCount,
-                    pendingSinceMs = 0L,
-                    oneHourAlerted = false
-                ),
-                ProfileMessageEvent.ASSISTANT_REPLY
             )
         }
 
