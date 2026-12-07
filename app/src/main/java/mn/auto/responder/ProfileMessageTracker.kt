@@ -13,7 +13,8 @@ data class ProfileMessageState(
     val baselineReady: Boolean = false,
     val pendingAutoReplyText: String = "",
     val lastAutoReplyAssistantText: String = "",
-    val autoReplyAttempts: Int = 0
+    val autoReplyAttempts: Int = 0,
+    val assistantCandidateText: String = ""
 )
 
 enum class ProfileMessageEvent { BASELINE, NEW_USER_MESSAGE, ASSISTANT_REPLY, NO_CHANGE }
@@ -38,7 +39,8 @@ object ProfileMessageTracker {
                     lastUserText = user,
                     lastAssistantText = assistant,
                     lastUserCount = userCount,
-                    baselineReady = true
+                    baselineReady = true,
+                    assistantCandidateText = ""
                 ),
                 ProfileMessageEvent.BASELINE
             )
@@ -48,20 +50,35 @@ object ProfileMessageTracker {
         val newUser = user.isNotBlank() &&
             (user != previous.lastUserText || userCount > previous.lastUserCount)
 
-        // Prioritize a completed assistant response if the service missed an entire
-        // polling interval and both the user and assistant turns changed between polls.
         if (assistantChanged) {
+            // Require the exact same completed assistant text on two separate polls.
+            // This protects against sending "3" in response to a still-growing answer
+            // if the site's streaming indicator is absent or changes.
+            if (assistant == previous.assistantCandidateText) {
+                return Result(
+                    previous.copy(
+                        lastUserText = user.ifBlank { previous.lastUserText },
+                        lastAssistantText = assistant,
+                        lastUserCount = userCount,
+                        pendingSinceMs = 0L,
+                        oneHourAlerted = false,
+                        pendingAutoReplyText = assistant,
+                        autoReplyAttempts = 0,
+                        assistantCandidateText = ""
+                    ),
+                    ProfileMessageEvent.ASSISTANT_REPLY
+                )
+            }
+
             return Result(
                 previous.copy(
                     lastUserText = user.ifBlank { previous.lastUserText },
-                    lastAssistantText = assistant,
                     lastUserCount = userCount,
-                    pendingSinceMs = 0L,
-                    oneHourAlerted = false,
-                    pendingAutoReplyText = assistant,
-                    autoReplyAttempts = 0
+                    pendingSinceMs = if (newUser) nowMs else previous.pendingSinceMs,
+                    oneHourAlerted = if (newUser) false else previous.oneHourAlerted,
+                    assistantCandidateText = assistant
                 ),
-                ProfileMessageEvent.ASSISTANT_REPLY
+                if (newUser) ProfileMessageEvent.NEW_USER_MESSAGE else ProfileMessageEvent.NO_CHANGE
             )
         }
 
@@ -71,14 +88,18 @@ object ProfileMessageTracker {
                     lastUserText = user,
                     lastUserCount = userCount,
                     pendingSinceMs = nowMs,
-                    oneHourAlerted = false
+                    oneHourAlerted = false,
+                    assistantCandidateText = ""
                 ),
                 ProfileMessageEvent.NEW_USER_MESSAGE
             )
         }
 
         return Result(
-            previous.copy(lastUserCount = userCount),
+            previous.copy(
+                lastUserCount = userCount,
+                assistantCandidateText = if (assistant == previous.lastAssistantText) "" else previous.assistantCandidateText
+            ),
             ProfileMessageEvent.NO_CHANGE
         )
     }
