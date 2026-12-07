@@ -7,7 +7,7 @@
         android:label="ChatGPT Auto Responder" android:allowBackup="false">
         <service android:name=".ChatMonitorService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keep a registered ChatGPT WebView conversation monitored for user-requested status alerts." />
+                android:value="Monitor registered ChatGPT WebView conversations and send user-authorized continuation replies." />
         </service>
         <activity android:name=".ChatWebViewActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
