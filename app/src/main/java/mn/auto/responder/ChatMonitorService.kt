@@ -30,6 +30,7 @@ class ChatMonitorService : Service() {
     private var pageReady = false
     private var active = false
     private var lastDiagnostic = ""
+    private val loadingRetries = mutableMapOf<String, Int>()
 
     private data class Profile(val name: String, val url: String)
 
@@ -198,7 +199,10 @@ class ChatMonitorService : Service() {
           const nodes=[...document.querySelectorAll('[data-message-author-role]')];
           const users=nodes.filter(e=>e.getAttribute('data-message-author-role')==='user');
           const assistants=nodes.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
-          const norm=e=>(e?.innerText||e?.textContent||'').trim();
+          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\\s+/g,' ').trim();
+          const mainText=norm(document.querySelector('main'));
+          const bodyText=norm(document.body);
+          const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
           const buttons=[...document.querySelectorAll('button')];
           const streaming=buttons.some(b=>{
             const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
@@ -208,6 +212,8 @@ class ChatMonitorService : Service() {
             users:users.length,
             user:users.length?norm(users[users.length-1]):'',
             assistant:assistants.length?norm(assistants[assistants.length-1]):'',
+            loading:loading,
+            mainText:mainText.slice(-900),
             streaming:streaming
           });
         })()"""
@@ -215,10 +221,21 @@ class ChatMonitorService : Service() {
             if (!active || currentProfile()?.url != p.url || !sameChat(p.url, view.url.orEmpty())) return@evaluateJavascript
             try {
                 val o = JSONObject(decode(raw))
-                if (o.optBoolean("streaming")) {
-                    moveToNextProfile()
+                val retryCount = loadingRetries[p.url] ?: 0
+                val loading = o.optBoolean("loading") || (o.optInt("users") == 0 && o.optString("assistant").isBlank())
+                if (loading || o.optBoolean("streaming")) {
+                    if (retryCount < 12) {
+                        loadingRetries[p.url] = retryCount + 1
+                        if (retryCount == 0) notifyUser("Чатын агуулга ачаалж байна", "${p.name}: чатны мессеж хараахан DOM-д ороогүй. 5 секунд тутамд дахин шалгана; автомат 3 илгээхгүй.")
+                        handler.postDelayed({ if (active && currentProfile()?.url == p.url) inspectCurrentProfile() }, 5000L)
+                    } else {
+                        loadingRetries.remove(p.url)
+                        notifyUser("Чатын агуулга илрээгүй", "${p.name}: 60 секунд шалгасан ч мессежийн бүтэц илрээгүй. Профайлыг алгаслаа; автомат 3 илгээхгүй.")
+                        moveToNextProfile()
+                    }
                     return@evaluateJavascript
                 }
+                loadingRetries.remove(p.url)
 
                 val old = states[p.url] ?: ProfileMessageState()
                 val result = ProfileMessageTracker.observe(
