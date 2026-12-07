@@ -188,6 +188,11 @@ class MainActivity : Activity() {
 
     private fun refreshStatus(){
         val p=getSharedPreferences("settings",MODE_PRIVATE)
-        val activeCount=profiles.count { !it.optBoolean("archived") }\n        status.text="Идэвхтэй чат: "+p.getString("active_chat_name","Тохируулаагүй")+"\nХадгалсан идэвхтэй профайл: $activeCount\nАрын мониторинг: зөвхөн эхлүүлсэн нэг профайл.\nБусад профайлын ээлжит мониторинг: хараахан хэрэгжээгүй.\nАвтомат хариу 3: хараахан холбогдоогүй."
+        val activeCount=profiles.count { !it.optBoolean("archived") }
+        status.text = "Идэвхтэй чат: " + p.getString("active_chat_name","Тохируулаагүй") +
+            "\nХадгалсан идэвхтэй профайл: $activeCount" +
+            "\nАрын мониторинг: зөвхөн эхлүүлсэн нэг профайл." +
+            "\nБусад профайлын ээлжит мониторинг: хараахан хэрэгжээгүй." +
+            "\nАвтомат хариу 3: хараахан холбогдоогүй."
     }
 }
