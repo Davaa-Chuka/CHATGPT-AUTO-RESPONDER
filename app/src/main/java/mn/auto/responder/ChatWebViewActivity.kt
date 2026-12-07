@@ -79,6 +79,7 @@ class ChatWebViewActivity : Activity() {
             setOnClickListener {
                 monitoring = !monitoring
                 if (monitoring) {
+                    getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", true).apply()
                     val serviceIntent = Intent(this@ChatWebViewActivity, ChatMonitorService::class.java)
                     serviceIntent.putExtra("chat_url", registeredUrl)
                     serviceIntent.putExtra("chat_name", chatName)
@@ -91,6 +92,7 @@ class ChatWebViewActivity : Activity() {
                         StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг эхэлсэнгүй", "$chatName: Android үйлчилгээ эхлүүлж чадсангүй.", 8110)
                     }
                 } else {
+                    getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
                     stopService(Intent(this@ChatWebViewActivity, ChatMonitorService::class.java))
                     status.append("\nАрын мониторинг зогсоох хүсэлт илгээлээ.")
                     StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг зогслоо", "$chatName: шалгалт зогсоох хүсэлт илгээлээ.", 8110)
