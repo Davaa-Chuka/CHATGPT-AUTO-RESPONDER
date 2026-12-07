@@ -59,8 +59,14 @@ class ChatMonitorService : Service() {
 
         startForeground(9200, ongoingNotification("Чат профайлуудыг ээлжлэн шалгаж байна"))
         active = true
+        index = 0
         restoreStates()
-        if (web == null) createMonitorWebView() else if (!pageReady) visitCurrentProfile()
+        if (web == null) {
+            createMonitorWebView()
+        } else {
+            pageReady = false
+            visitCurrentProfile()
+        }
         return START_STICKY
     }
 
