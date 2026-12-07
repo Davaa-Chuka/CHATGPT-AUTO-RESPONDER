@@ -135,25 +135,31 @@ class ChatWebViewActivity : Activity() {
             return
         }
         val js = """(function(){
-          const norm=e=>(e?.innerText||e?.textContent||'').trim();
-          const roleNodes=[...document.querySelectorAll('[data-message-author-role]')];
-          const turns=[...document.querySelectorAll('[data-testid^="conversation-turn-"]')];
-          const articles=[...document.querySelectorAll('main article, article')];
+          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\\s+/g,' ').trim();
+          const selectors=['[data-message-author-role]','[data-message-id]','[data-testid*="message"]','[data-testid*="conversation"]','[role="article"]','article','main'];
+          const counts={}; selectors.forEach(sel=>{try{counts[sel]=document.querySelectorAll(sel).length}catch(e){counts[sel]=-1}});
           const main=document.querySelector('main');
           const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"],[role="textbox"]')].filter(x=>x.getClientRects().length);
-          const tail=norm(main).slice(-1800);
-          const turnInfo=turns.slice(-8).map((e,i)=>({testid:e.getAttribute('data-testid'),text:norm(e).slice(0,350),attrs:[...e.attributes].map(a=>a.name+'='+a.value).slice(0,12)}));
-          const roleInfo=roleNodes.slice(-8).map(e=>({role:e.getAttribute('data-message-author-role'),text:norm(e).slice(0,350)}));
-          return JSON.stringify({url:location.href,title:document.title,main:!!main,roleCount:roleNodes.length,turnCount:turns.length,articleCount:articles.length,editor:editors.length>0,turnInfo:turnInfo,roleInfo:roleInfo,mainTail:tail});
+          const candidates=[...document.querySelectorAll('[data-message-author-role],[data-message-id],[data-testid*="message"],[data-testid*="conversation"],[role="article"],article')];
+          const unique=[...new Set(candidates)].filter(e=>norm(e).length>25).slice(-18).map(e=>({
+            tag:e.tagName,role:e.getAttribute('data-message-author-role')||e.getAttribute('role')||'',
+            testid:e.getAttribute('data-testid')||'',messageId:e.getAttribute('data-message-id')||'',
+            cls:(typeof e.className==='string'?e.className:'').slice(0,80),text:norm(e).slice(0,220)
+          }));
+          return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,counts:counts,
+            editor:editors.length>0,editorCount:editors.length,mainText:norm(main).slice(-1500),
+            bodyText:norm(document.body).slice(-1800),candidates:unique});
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
                 val o = org.json.JSONObject(decodeJs(raw))
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nURL таарсан: тийм\nRole тэмдэглэгээ: ${o.optInt("roleCount")}\nConversation turn: ${o.optInt("turnCount")}\nArticle: ${o.optInt("articleCount")}\nБичих талбар: ${o.optBoolean("editor")}\nСүүлийн чатын текст: ${o.optString("mainTail").takeLast(650)}\nTurn бүтэц: ${o.optJSONArray("turnInfo")?.toString()?.take(900)}\nАвтомат хариу: илгээгээгүй."
-                StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: ${o.optInt("count")} мессеж илэрлээ. Одоогоор 3 илгээгээгүй.", 8103)
+                val counts = o.optJSONObject("counts")?.toString() ?: "тооллого алга"
+                val candidates = o.optJSONArray("candidates")?.toString()?.take(1500) ?: "candidate алга"
+                status.text = "ЧАТ ШАЛГАЛТ\\nНэр: $chatName\\nDOM төлөв: ${o.optString("ready")}\\nSelector тооллого: $counts\\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nMAIN: ${o.optString("mainText").takeLast(650)}\\nBODY: ${o.optString("bodyText").takeLast(750)}\\nDOM CANDIDATE: $candidates\\nОношилгооны горим: 3 илгээгээгүй."
+                StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
-                status.text = "DOM хариу уншигдсангүй."
-                StatusNotifications.show(this, "Шалгалтын алдаа", "$chatName: мессеж уншиж чадсангүй; 3 илгээгээгүй.", 8105)
+                status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
+                StatusNotifications.show(this, "Шалгалтын алдаа", "$chatName: DOM оношилгоо уншиж чадсангүй; 3 илгээгээгүй.", 8105)
             }
         }
     }
