@@ -16,9 +16,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * One authenticated WebView visits registered conversations sequentially.
- * It is deliberately sequential, not simultaneous: one WebView cannot inspect
- * multiple pages at the same instant. State is isolated by exact conversation URL.
+ * A foreground service that checks registered ChatGPT conversations one at a time.
+ * It only sends "3" after a completed assistant response, when AUTO is enabled and
+ * the response does not require a human action or contain an APK download.
  */
 class ChatMonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -32,7 +32,10 @@ class ChatMonitorService : Service() {
 
     private data class Profile(val name: String, val url: String)
 
-    override fun onCreate() { super.onCreate(); createChannel() }
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.getBooleanExtra("multi_profile_monitor", false) == true) {
@@ -41,20 +44,22 @@ class ChatMonitorService : Service() {
             val url = intent?.getStringExtra("chat_url").orEmpty()
             if (url.isNotBlank()) {
                 profiles.clear()
-                profiles.add(Profile(intent.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }, url))
+                profiles.add(Profile(intent?.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }, url))
             } else if (profiles.isEmpty()) {
                 loadRegisteredProfiles()
             }
         }
+
         if (profiles.isEmpty()) {
             notifyUser("Мониторинг эхэлсэнгүй", "Идэвхтэй, зөв URL-тай чат профайл олдсонгүй.")
-            stopSelf(); return START_NOT_STICKY
+            stopSelf()
+            return START_NOT_STICKY
         }
+
         startForeground(9200, ongoingNotification("Чат профайлуудыг ээлжлэн шалгаж байна"))
         active = true
         restoreStates()
-        if (web == null) createMonitorWebView()
-        else if (!pageReady) visitCurrentProfile()
+        if (web == null) createMonitorWebView() else if (!pageReady) visitCurrentProfile()
         return START_STICKY
     }
 
@@ -72,22 +77,30 @@ class ChatMonitorService : Service() {
                     profiles.add(Profile(name, url))
                 }
             }
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+            notifyUser("Профайл унших алдаа", "Хадгалсан чатны жагсаалтыг уншиж чадсангүй.")
+        }
     }
 
     private fun restoreStates() {
+        states.clear()
         val prefs = getSharedPreferences("monitor_state", MODE_PRIVATE)
         val all = try { JSONObject(prefs.getString("profile_states", "{}")) } catch (_: Exception) { JSONObject() }
         profiles.forEach { p ->
             val o = all.optJSONObject(p.url)
-            if (o != null) states[p.url] = ProfileMessageState(
-                lastUserText = o.optString("user"),
-                lastAssistantText = o.optString("assistant"),
-                lastUserCount = o.optInt("count"),
-                pendingSinceMs = o.optLong("pending"),
-                oneHourAlerted = o.optBoolean("alerted"),
-                baselineReady = o.optBoolean("baseline")
-            ) else states[p.url] = ProfileMessageState()
+            states[p.url] = if (o != null) {
+                ProfileMessageState(
+                    lastUserText = o.optString("user"),
+                    lastAssistantText = o.optString("assistant"),
+                    lastUserCount = o.optInt("count"),
+                    pendingSinceMs = o.optLong("pending"),
+                    oneHourAlerted = o.optBoolean("alerted"),
+                    baselineReady = o.optBoolean("baseline"),
+                    pendingAutoReplyText = o.optString("pending_auto_reply"),
+                    lastAutoReplyAssistantText = o.optString("last_auto_reply"),
+                    autoReplyAttempts = o.optInt("auto_reply_attempts")
+                )
+            } else ProfileMessageState()
         }
     }
 
@@ -100,7 +113,10 @@ class ChatMonitorService : Service() {
                 .put("count", s.lastUserCount)
                 .put("pending", s.pendingSinceMs)
                 .put("alerted", s.oneHourAlerted)
-                .put("baseline", s.baselineReady))
+                .put("baseline", s.baselineReady)
+                .put("pending_auto_reply", s.pendingAutoReplyText)
+                .put("last_auto_reply", s.lastAutoReplyAssistantText)
+                .put("auto_reply_attempts", s.autoReplyAttempts))
         }
         getSharedPreferences("monitor_state", MODE_PRIVATE).edit()
             .putString("profile_states", all.toString()).apply()
@@ -123,7 +139,7 @@ class ChatMonitorService : Service() {
                         val key = p.url + "->" + url
                         if (key != lastDiagnostic) {
                             lastDiagnostic = key
-                            notifyUser("Чат нэвтрэлт баталгаажаагүй", "${p.name}: бүртгэсэн чат нээгдсэнгүй. URL шалгахгүй, дараагийн профайл руу шилжинэ.")
+                            notifyUser("Чат нэвтрэлт баталгаажаагүй", "${p.name}: бүртгэсэн чат нээгдсэнгүй. Нэвтрэлт болон URL-ийг шалгана уу.")
                         }
                         moveToNextProfile()
                     }
@@ -146,7 +162,6 @@ class ChatMonitorService : Service() {
         if (index !in profiles.indices) index = 0
         pageReady = false
         val p = currentProfile() ?: return
-        notifyUser("Чат шалгаж байна", "${p.name}: ээлжит шалгалт эхэллээ.")
         web?.loadUrl(p.url)
     }
 
@@ -154,38 +169,169 @@ class ChatMonitorService : Service() {
         val p = currentProfile() ?: return
         val view = web ?: return
         val js = """(function(){
-          const all=[...document.querySelectorAll('[data-message-author-role]')];
-          const users=all.filter(e=>e.getAttribute('data-message-author-role')==='user');
-          const assistants=all.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
+          const nodes=[...document.querySelectorAll('[data-message-author-role]')];
+          const users=nodes.filter(e=>e.getAttribute('data-message-author-role')==='user');
+          const assistants=nodes.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
           const norm=e=>(e?.innerText||e?.textContent||'').trim();
-          return JSON.stringify({users:users.length,user:norm(users[users.length-1]),assistant:norm(assistants[assistants.length-1])});
+          const buttons=[...document.querySelectorAll('button')];
+          const streaming=buttons.some(b=>{
+            const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
+            return label.includes('stop generating') || label.includes('stop streaming') || label.includes('stop-button');
+          });
+          return JSON.stringify({
+            users:users.length,
+            user:users.length?norm(users[users.length-1]):'',
+            assistant:assistants.length?norm(assistants[assistants.length-1]):'',
+            streaming:streaming
+          });
         })()"""
         view.evaluateJavascript(js) { raw ->
             if (!active || currentProfile()?.url != p.url || !sameChat(p.url, view.url.orEmpty())) return@evaluateJavascript
             try {
                 val o = JSONObject(decode(raw))
+                if (o.optBoolean("streaming")) {
+                    moveToNextProfile()
+                    return@evaluateJavascript
+                }
+
                 val old = states[p.url] ?: ProfileMessageState()
-                val now = System.currentTimeMillis()
                 val result = ProfileMessageTracker.observe(
-                    old, o.optString("user"), o.optString("assistant"), o.optInt("users"), now
+                    old,
+                    o.optString("user"),
+                    o.optString("assistant"),
+                    o.optInt("users"),
+                    System.currentTimeMillis()
                 )
                 states[p.url] = result.state
                 when (result.event) {
-                    ProfileMessageEvent.BASELINE ->
-                        notifyUser("Чатны эхний төлөв хадгаллаа", "${p.name}: мессежийн эхний төлөв хадгалагдлаа.")
-                    ProfileMessageEvent.NEW_USER_MESSAGE ->
-                        notifyUser("Шинэ чат мессеж илэрлээ", "${p.name}: шинэ хэрэглэгчийн мессеж илэрлээ. Автомат 3 илгээгээгүй.")
-                    ProfileMessageEvent.ASSISTANT_REPLY ->
-                        notifyUser("ChatGPT хариу илэрлээ", "${p.name}: assistant-ийн хариу илэрлээ.")
+                    ProfileMessageEvent.BASELINE -> notifyUser("Чатны эхний төлөв хадгаллаа", "${p.name}: эхний төлөв хадгалагдлаа.")
+                    ProfileMessageEvent.NEW_USER_MESSAGE -> notifyUser("Шинэ мессеж илэрлээ", "${p.name}: шинэ хэрэглэгчийн мессеж илэрлээ. Assistant-ийн хариуг хүлээж байна.")
+                    ProfileMessageEvent.ASSISTANT_REPLY -> notifyUser("ChatGPT хариу дууслаа", "${p.name}: шинэ assistant хариу илэрлээ.")
                     ProfileMessageEvent.NO_CHANGE -> Unit
                 }
-                if (ProfileMessageTracker.shouldAlertOneHour(result.state, now)) {
+
+                if (ProfileMessageTracker.shouldAlertOneHour(result.state, System.currentTimeMillis())) {
                     states[p.url] = result.state.copy(oneHourAlerted = true)
-                    notifyUser("1 цаг хариу баталгаажаагүй", "${p.name}: шинэ мессежээс хойш 1 цаг өнгөрлөө. Автомат 3 илгээсэн баталгаа алга.")
+                    notifyUser("1 цаг хариу баталгаажаагүй", "${p.name}: шинэ мессежээс хойш 1 цаг өнгөрлөө. Автомат хариу баталгаажаагүй.")
                 }
                 persistStates()
+
+                if (states[p.url]?.pendingAutoReplyText?.isNotBlank() == true) {
+                    attemptAutomaticThree(p, view)
+                } else {
+                    moveToNextProfile()
+                }
             } catch (_: Exception) {
                 notifyUser("Чат DOM уншихад алдаа гарлаа", "${p.name}: мессежийн мэдээллийг тайлж чадсангүй.")
+                moveToNextProfile()
+            }
+        }
+    }
+
+    private fun attemptAutomaticThree(profile: Profile, view: WebView) {
+        val state = states[profile.url] ?: run { moveToNextProfile(); return }
+        val assistantText = state.pendingAutoReplyText
+        if (assistantText.isBlank()) {
+            moveToNextProfile()
+            return
+        }
+
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) {
+            states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
+            persistStates()
+            notifyUser("AUTO унтраалттай", "${profile.name}: хариуг илрүүлсэн боловч AUTO унтраалттай тул 3 илгээгээгүй.")
+            moveToNextProfile()
+            return
+        }
+
+        if (!MessageReplyPolicy.shouldSendAutomaticThree(assistantText)) {
+            states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
+            persistStates()
+            notifyUser("Автомат 3 алгаслаа", "${profile.name}: APK татах эсвэл хүний оролцоо шаардсан хариу тул 3 илгээгээгүй.")
+            moveToNextProfile()
+            return
+        }
+
+        if (!sameChat(profile.url, view.url.orEmpty())) {
+            moveToNextProfile()
+            return
+        }
+
+        val js = """(function(){
+          const buttons=[...document.querySelectorAll('button')];
+          const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
+          const streaming=buttons.some(b=>label(b).includes('stop generating')||label(b).includes('stop streaming')||label(b).includes('stop-button'));
+          if(streaming) return JSON.stringify({status:'streaming'});
+          const editor=document.querySelector('#prompt-textarea') ||
+            document.querySelector('textarea') ||
+            document.querySelector('[contenteditable="true"][role="textbox"]') ||
+            document.querySelector('[contenteditable="true"]');
+          if(!editor) return JSON.stringify({status:'no_editor'});
+          const draft=(editor.innerText||editor.value||'').trim();
+          if(draft.length>0) return JSON.stringify({status:'draft_present'});
+          const send=document.querySelector('button[data-testid="send-button"]') ||
+            buttons.find(b=>/send prompt|send message/i.test(label(b)));
+          if(!send) return JSON.stringify({status:'no_send_button'});
+          if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
+          editor.focus();
+          if(editor.isContentEditable){
+            editor.textContent='3';
+          } else {
+            const proto=Object.getPrototypeOf(editor);
+            const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+            if(setter) setter.call(editor,'3'); else editor.value='3';
+          }
+          editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'3'}));
+          editor.dispatchEvent(new Event('change',{bubbles:true}));
+          if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
+          send.click();
+          return JSON.stringify({status:'clicked'});
+        })()"""
+
+        view.evaluateJavascript(js) { raw ->
+            if (!active || currentProfile()?.url != profile.url || !sameChat(profile.url, view.url.orEmpty())) return@evaluateJavascript
+            val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
+            if (status == "clicked") {
+                states[profile.url] = state.copy(
+                    pendingAutoReplyText = "",
+                    lastAutoReplyAssistantText = assistantText,
+                    autoReplyAttempts = 0
+                )
+                persistStates()
+                notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх товч дарагдлаа. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
+                handler.postDelayed({ verifyAutomaticThree(profile, view) }, 1500L)
+            } else {
+                val attempts = state.autoReplyAttempts + 1
+                if (attempts >= 3) {
+                    states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
+                    notifyUser("Автомат 3 илгээгдсэнгүй", "${profile.name}: бичих талбар бэлэн биш эсвэл ноорог текст байсан тул 3 илгээгээгүй. Давхар илгээхээс сэргийлж зогслоо.")
+                } else {
+                    states[profile.url] = state.copy(autoReplyAttempts = attempts)
+                    if (attempts == 1) notifyUser("Автомат хариуг дахин шалгана", "${profile.name}: ChatGPT бичих талбар хараахан бэлэн биш байна.")
+                }
+                persistStates()
+                moveToNextProfile()
+            }
+        }
+    }
+
+    private fun verifyAutomaticThree(profile: Profile, view: WebView) {
+        if (!active || !sameChat(profile.url, view.url.orEmpty())) {
+            moveToNextProfile()
+            return
+        }
+        val js = """(function(){
+          const users=[...document.querySelectorAll('[data-message-author-role="user"]')];
+          const last=users.length?users[users.length-1]:null;
+          return JSON.stringify({text:(last?.innerText||last?.textContent||'').trim()});
+        })()"""
+        view.evaluateJavascript(js) { raw ->
+            val latest = try { JSONObject(decode(raw)).optString("text").trim() } catch (_: Exception) { "" }
+            if (latest == "3") {
+                notifyUser("Автомат 3 баталгаажлаа", "${profile.name}: хэрэглэгчийн 3 мессеж чатанд бүртгэгдлээ.")
+            } else {
+                notifyUser("3 илгээлт баталгаажаагүй", "${profile.name}: товч дарагдсан ч 3 мессеж чатанд бүртгэгдсэнийг баталж чадсангүй. Давхар илгээхгүй.")
             }
             moveToNextProfile()
         }
@@ -200,21 +346,27 @@ class ChatMonitorService : Service() {
 
     private val nextVisit = Runnable { visitCurrentProfile() }
 
-    private fun decode(raw: String?): String = if (raw.isNullOrBlank() || raw == "null") "" else
-        try { org.json.JSONTokener(raw).nextValue().toString() } catch (_: Exception) { "" }
+    private fun decode(raw: String?): String =
+        if (raw.isNullOrBlank() || raw == "null") "" else
+            try { org.json.JSONTokener(raw).nextValue().toString() } catch (_: Exception) { "" }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(NotificationChannel("chat_monitor_service", "Чат мониторинг", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(
+                NotificationChannel("chat_monitor_service", "Чат мониторинг", NotificationManager.IMPORTANCE_LOW)
+            )
         }
     }
 
     private fun ongoingNotification(message: String): Notification {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "chat_monitor_service")
             else @Suppress("DEPRECATION") Notification.Builder(this)
-        return b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("ChatGPT Auto Responder")
-            .setContentText(message).setOngoing(true).build()
+        return b.setSmallIcon(android.R.drawable.ic_popup_sync)
+            .setContentTitle("ChatGPT Auto Responder")
+            .setContentText(message)
+            .setOngoing(true)
+            .build()
     }
 
     private fun notifyUser(title: String, message: String) {
