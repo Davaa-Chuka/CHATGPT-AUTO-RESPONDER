@@ -86,7 +86,8 @@ class ChatMonitorService : Service() {
     private fun restoreStates() {
         states.clear()
         val prefs = getSharedPreferences("monitor_state", MODE_PRIVATE)
-        val all = try { JSONObject(prefs.getString("profile_states", "{}")) } catch (_: Exception) { JSONObject() }
+        val rawStates = prefs.getString("profile_states", "{}") ?: "{}"
+        val all = try { JSONObject(rawStates) } catch (_: Exception) { JSONObject() }
         profiles.forEach { p ->
             val o = all.optJSONObject(p.url)
             states[p.url] = if (o != null) {
