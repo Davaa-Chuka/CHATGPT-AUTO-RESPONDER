@@ -98,7 +98,8 @@ class ChatMonitorService : Service() {
                     baselineReady = o.optBoolean("baseline"),
                     pendingAutoReplyText = o.optString("pending_auto_reply"),
                     lastAutoReplyAssistantText = o.optString("last_auto_reply"),
-                    autoReplyAttempts = o.optInt("auto_reply_attempts")
+                    autoReplyAttempts = o.optInt("auto_reply_attempts"),
+                    assistantCandidateText = o.optString("assistant_candidate")
                 )
             } else ProfileMessageState()
         }
@@ -116,7 +117,8 @@ class ChatMonitorService : Service() {
                 .put("baseline", s.baselineReady)
                 .put("pending_auto_reply", s.pendingAutoReplyText)
                 .put("last_auto_reply", s.lastAutoReplyAssistantText)
-                .put("auto_reply_attempts", s.autoReplyAttempts))
+                .put("auto_reply_attempts", s.autoReplyAttempts)
+                .put("assistant_candidate", s.assistantCandidateText))
         }
         getSharedPreferences("monitor_state", MODE_PRIVATE).edit()
             .putString("profile_states", all.toString()).apply()
