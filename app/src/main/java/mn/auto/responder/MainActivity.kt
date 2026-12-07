@@ -65,6 +65,37 @@ class MainActivity : Activity() {
                 }
             }
         })
+        root.addView(Button(this).apply {
+            text="АРЫН МОНИТОРИНГ ЭХЛҮҮЛЭХ"
+            setOnClickListener {
+                val i=spinner.selectedItemPosition
+                if(i !in profiles.indices || profiles[i].optBoolean("archived")) {
+                    Toast.makeText(this@MainActivity,"Идэвхтэй чат сонгоно уу.",Toast.LENGTH_SHORT).show()
+                } else {
+                    val p=profiles[i]
+                    val url=p.optString("url")
+                    if(url.isBlank()) Toast.makeText(this@MainActivity,"Эхлээд ChatGPT URL хадгална уу.",Toast.LENGTH_SHORT).show()
+                    else {
+                        val serviceIntent=Intent(this@MainActivity,ChatMonitorService::class.java)
+                        serviceIntent.putExtra("chat_url",url)
+                        serviceIntent.putExtra("chat_name",p.optString("name"))
+                        try {
+                            if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                            Toast.makeText(this@MainActivity,"Арын мониторинг эхлүүлэх хүсэлт илгээлээ. Мэдэгдлээр төлөвийг шалгана уу.",Toast.LENGTH_LONG).show()
+                        } catch(e:Exception) {
+                            Toast.makeText(this@MainActivity,"Мониторинг эхэлсэнгүй: ${e.message}",Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text="АРЫН МОНИТОРИНГ ЗОГСООХ"
+            setOnClickListener {
+                stopService(Intent(this@MainActivity,ChatMonitorService::class.java))
+                Toast.makeText(this@MainActivity,"Мониторинг зогсоох хүсэлт илгээлээ.",Toast.LENGTH_SHORT).show()
+            }
+        })
         root.addView(Button(this).apply { text="Хуучин профайлыг архивлах"; setOnClickListener { archive() } })
         spinner.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
