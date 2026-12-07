@@ -52,11 +52,13 @@ class ChatMonitorService : Service() {
         }
 
         if (profiles.isEmpty()) {
+            getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
             notifyUser("Мониторинг эхэлсэнгүй", "Идэвхтэй, зөв URL-тай чат профайл олдсонгүй.")
             stopSelf()
             return START_NOT_STICKY
         }
 
+        getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", true).apply()
         startForeground(9200, ongoingNotification("Чат профайлуудыг ээлжлэн шалгаж байна"))
         active = true
         index = 0
