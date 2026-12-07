@@ -135,7 +135,7 @@ class ChatWebViewActivity : Activity() {
             return
         }
         val js = """(function(){
-          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\\s+/g,' ').trim();
+          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
           const selectors=['[data-message-author-role]','[data-message-id]','[data-testid*="message"]','[data-testid*="conversation"]','[role="article"]','article','main'];
           const counts={}; selectors.forEach(sel=>{try{counts[sel]=document.querySelectorAll(sel).length}catch(e){counts[sel]=-1}});
           const main=document.querySelector('main');
@@ -155,7 +155,7 @@ class ChatWebViewActivity : Activity() {
                 val o = org.json.JSONObject(decodeJs(raw))
                 val counts = o.optJSONObject("counts")?.toString() ?: "тооллого алга"
                 val candidates = o.optJSONArray("candidates")?.toString()?.take(1500) ?: "candidate алга"
-                status.text = "ЧАТ ШАЛГАЛТ\\nНэр: $chatName\\nDOM төлөв: ${o.optString("ready")}\\nSelector тооллого: $counts\\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nMAIN: ${o.optString("mainText").takeLast(650)}\\nBODY: ${o.optString("bodyText").takeLast(750)}\\nDOM CANDIDATE: $candidates\\nОношилгооны горим: 3 илгээгээгүй."
+                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nSelector тооллого: $counts\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(650)}\nBODY: ${o.optString("bodyText").takeLast(750)}\nDOM CANDIDATE: $candidates\nОношилгооны горим: 3 илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
