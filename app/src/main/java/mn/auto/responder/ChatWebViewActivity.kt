@@ -146,16 +146,24 @@ class ChatWebViewActivity : Activity() {
             testid:e.getAttribute('data-testid')||'',messageId:e.getAttribute('data-message-id')||'',
             cls:(typeof e.className==='string'?e.className:'').slice(0,80),text:norm(e).slice(0,220)
           }));
+          const textSamples=main?[...main.querySelectorAll('*')].map(e=>{
+            const direct=[...e.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();
+            const rect=e.getBoundingClientRect();
+            return {tag:e.tagName,role:e.getAttribute('role')||'',testid:e.getAttribute('data-testid')||'',
+              cls:(typeof e.className==='string'?e.className:'').slice(0,90),direct:direct.slice(0,180),
+              textLength:norm(e).length,visible:rect.width>0&&rect.height>0};
+          }).filter(x=>x.visible&&x.direct.length>12).slice(-24):[];
           return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,counts:counts,
             editor:editors.length>0,editorCount:editors.length,mainText:norm(main).slice(-1500),
-            bodyText:norm(document.body).slice(-1800),candidates:unique});
+            bodyText:norm(document.body).slice(-1800),candidates:unique,textSamples:textSamples});
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
                 val o = org.json.JSONObject(decodeJs(raw))
                 val counts = o.optJSONObject("counts")?.toString() ?: "тооллого алга"
-                val candidates = o.optJSONArray("candidates")?.toString()?.take(1500) ?: "candidate алга"
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nSelector тооллого: $counts\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(650)}\nBODY: ${o.optString("bodyText").takeLast(750)}\nDOM CANDIDATE: $candidates\nОношилгооны горим: 3 илгээгээгүй."
+                val candidates = o.optJSONArray("candidates")?.toString()?.take(900) ?: "candidate алга"
+                val samples = o.optJSONArray("textSamples")?.toString()?.take(1800) ?: "text sample алга"
+                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nSelector тооллого: $counts\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(500)}\nBODY: ${o.optString("bodyText").takeLast(500)}\nDOM CANDIDATE: $candidates\nTEXT SAMPLE: $samples\nОношилгоо: 3 илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
