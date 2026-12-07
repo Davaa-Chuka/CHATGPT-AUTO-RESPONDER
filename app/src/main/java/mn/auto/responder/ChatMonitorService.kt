@@ -164,7 +164,6 @@ class ChatMonitorService : Service() {
                 }
             }
         }
-        WebView.resumeTimers()
         visitCurrentProfile()
     }
 
