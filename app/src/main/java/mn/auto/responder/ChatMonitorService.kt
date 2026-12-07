@@ -21,9 +21,11 @@ class ChatMonitorService : Service() {
     private var chatUrl = ""
     private var lastUserText = ""
     private var lastAssistantText = ""
+    private var lastUserCount = 0
     private var pendingSince = 0L
     private var oneHourAlerted = false
     private var baselineReady = false
+    private var lastDiagnostic = ""
 
     override fun onCreate() { super.onCreate(); createChannel() }
 
@@ -31,6 +33,7 @@ class ChatMonitorService : Service() {
         chatName = intent?.getStringExtra("chat_name") ?: chatName
         chatUrl = intent?.getStringExtra("chat_url") ?: chatUrl
         if (!chatUrl.startsWith("https://chatgpt.com/c/") && !chatUrl.startsWith("https://chat.openai.com/c/")) {
+            notifyUser("Мониторинг эхэлсэнгүй", "ChatGPT conversation URL буруу байна.")
             stopSelf(); return START_NOT_STICKY
         }
         startForeground(9200, ongoingNotification("Чатны арын мониторинг идэвхтэй"))
@@ -42,17 +45,18 @@ class ChatMonitorService : Service() {
         web = WebView(applicationContext).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.databaseEnabled = true
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
-                    if (!sameChat(url)) {
-                        notifyUser("Чатны холбоос баталгаажаагүй", "Бүртгэсэн чаттай URL таарахгүй тул шалгалтыг зогсоолоо.")
-                        stopSelf()
+                    if (sameChat(url)) {
+                        notifyUser("Арын мониторинг чат ачааллаа", "$chatName: чатны хуудас ачааллаа. Мессежийн DOM шалгаж байна.")
                     } else {
-                        notifyUser("Арын мониторинг эхэллээ", "$chatName: ChatGPT чат ачааллаа.")
-                        poll()
+                        notifyUser("ChatGPT нэвтрэлт шаардлагатай", "$chatName: арын WebView бүртгэсэн чатанд хүрсэнгүй. Апп доторх WebView-г нээж нэвтрэлтийг шалгана уу.")
                     }
+                    handler.removeCallbacks(pollRunnable)
+                    handler.postDelayed(pollRunnable, 3000L)
                 }
             }
             loadUrl(chatUrl)
@@ -68,52 +72,75 @@ class ChatMonitorService : Service() {
 
     private fun poll() {
         val view = web ?: return
-        if (!sameChat(view.url.orEmpty())) {
-            notifyUser("Мониторинг зогслоо", "$chatName: чатны URL өөрчлөгдсөн.")
-            stopSelf(); return
+        val currentUrl = view.url.orEmpty()
+        if (!sameChat(currentUrl)) {
+            val key = "redirect:" + currentUrl
+            if (key != lastDiagnostic) {
+                lastDiagnostic = key
+                notifyUser("Чат нэвтрэлт баталгаажаагүй", "$chatName: ChatGPT өөр хуудас руу шилжсэн. URL=$currentUrl. Мессеж шалгахгүй.")
+            }
+            scheduleNext(); return
         }
         val js = """(function(){
+          const norm=e=>(e?.innerText||e?.textContent||'').trim();
           const all=[...document.querySelectorAll('[data-message-author-role]')];
           const users=all.filter(e=>e.getAttribute('data-message-author-role')==='user');
-          const as=all.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
-          const norm=e=>(e?.innerText||e?.textContent||'').trim();
+          const assistants=all.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
           const turns=[...document.querySelectorAll('[data-testid^="conversation-turn-"]')];
-          return JSON.stringify({users:users.length,assistants:as.length,turns:turns.length,
-            user:norm(users[users.length-1]),assistant:norm(as[as.length-1]),
-            title:document.title,main:!!document.querySelector('main'),ready:document.readyState});
+          const candidates=[...document.querySelectorAll('main [data-testid], main article, main [class*="message"], main [class*="Message"]')];
+          const body=norm(document.body).slice(0,500);
+          const editor=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"],[role="textbox"]')].some(e=>e.getClientRects().length);
+          return JSON.stringify({
+            href:location.href,title:document.title,ready:document.readyState,main:!!document.querySelector('main'),
+            users:users.length,assistants:assistants.length,turns:turns.length,candidates:candidates.length,editor:editor,
+            user:norm(users[users.length-1]),assistant:norm(assistants[assistants.length-1]),body:body
+          });
         })()"""
         view.evaluateJavascript(js) { raw ->
             try {
                 val o = JSONObject(decode(raw))
                 val user = o.optString("user").trim()
                 val assistant = o.optString("assistant").trim()
+                val users = o.optInt("users")
+                val turns = o.optInt("turns")
                 if (!baselineReady) {
-                    lastUserText = user; lastAssistantText = assistant; baselineReady = true
-                    if (o.optInt("users") == 0 && o.optInt("turns") == 0)
-                        notifyUser("Мессеж илрүүлэгч ажиллахгүй байна", "$chatName: DOM-оос мессеж олдсонгүй. Нэвтрэлт болон чат ачааллыг шалгана уу.")
-                    else notifyUser("Арын мониторинг ажиллаж байна", "$chatName: ${o.optInt("users")} хэрэглэгч, ${o.optInt("assistants")} assistant мессеж илэрлээ.")
+                    lastUserText = user; lastAssistantText = assistant; lastUserCount = users
+                    baselineReady = true
+                    if (users == 0 && turns == 0) {
+                        notifyUser("Мессеж DOM-оос илрээгүй", "$chatName: main=${o.optBoolean("main")}, editor=${o.optBoolean("editor")}, title=${o.optString("title")}, body=${o.optString("body").take(180)}. Мессеж илрүүлэлт баталгаажаагүй.")
+                    } else {
+                        notifyUser("Арын мониторинг ажиллаж байна", "$chatName: $users хэрэглэгч, ${o.optInt("assistants")} assistant мессеж илэрлээ.")
+                    }
                 } else {
-                    if (user.isNotBlank() && user != lastUserText) {
-                        lastUserText = user; pendingSince = System.currentTimeMillis(); oneHourAlerted = false
-                        notifyUser("Шинэ чат мессеж илэрлээ", "$chatName: шинэ хэрэглэгчийн мессеж олдлоо. Автомат 3 илгээх одоогоор холбогдоогүй.")
+                    val newUser = user.isNotBlank() && (user != lastUserText || users > lastUserCount)
+                    if (newUser) {
+                        lastUserText = user; lastUserCount = users
+                        pendingSince = System.currentTimeMillis(); oneHourAlerted = false
+                        notifyUser("Шинэ чат мессеж илэрлээ", "$chatName: шинэ хэрэглэгчийн мессеж илэрлээ. Автомат 3 илгээх хараахан холбогдоогүй.")
                     }
                     if (assistant.isNotBlank() && assistant != lastAssistantText) {
                         lastAssistantText = assistant
                         if (pendingSince > 0L) {
                             pendingSince = 0L; oneHourAlerted = false
-                            notifyUser("ChatGPT хариу илэрлээ", "$chatName: шинэ assistant хариу илэрлээ. Энэ нь автомат 3 илгээгдсэнийг батлахгүй.")
+                            notifyUser("ChatGPT хариу илэрлээ", "$chatName: assistant-ийн шинэ хариу илэрлээ. Энэ нь автомат 3 илгээгдсэнийг батлахгүй.")
                         }
                     }
+                    lastUserCount = users
                     if (pendingSince > 0L && !oneHourAlerted && System.currentTimeMillis()-pendingSince >= 3600000L) {
                         oneHourAlerted = true
-                        notifyUser("1 цаг хариу баталгаажаагүй", "$chatName: шинэ мессежээс хойш 1 цаг өнгөрлөө. Автомат 3 илгээгдсэн баталгаа алга.")
+                        notifyUser("1 цаг хариу баталгаажаагүй", "$chatName: шинэ мессежээс хойш 1 цаг өнгөрлөө. Автомат 3 илгээсэн баталгаа алга.")
                     }
                 }
             } catch (_: Exception) {
-                notifyUser("Чат уншихад алдаа гарлаа", "$chatName: мессежийн DOM хариуг тайлж чадсангүй.")
+                notifyUser("Чат DOM уншихад алдаа гарлаа", "$chatName: WebView-ийн мессежийн мэдээллийг тайлж чадсангүй.")
             }
-            handler.removeCallbacks(pollRunnable); handler.postDelayed(pollRunnable, 15000L)
+            scheduleNext()
         }
+    }
+
+    private fun scheduleNext() {
+        handler.removeCallbacks(pollRunnable)
+        handler.postDelayed(pollRunnable, 15000L)
     }
 
     private fun decode(raw: String?): String = if (raw.isNullOrBlank() || raw == "null") "" else
