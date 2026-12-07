@@ -160,8 +160,13 @@ class ChatMonitorService : Service() {
     private fun visitCurrentProfile() {
         if (!active || profiles.isEmpty()) return
         if (index !in profiles.indices) index = 0
-        pageReady = false
         val p = currentProfile() ?: return
+        val currentUrl = web?.url.orEmpty()
+        if (pageReady && sameChat(p.url, currentUrl)) {
+            inspectCurrentProfile()
+            return
+        }
+        pageReady = false
         web?.loadUrl(p.url)
     }
 
