@@ -5,8 +5,8 @@ package mn.auto.responder
  * APK downloads and messages requiring a real person/device action are skipped.
  */
 object MessageReplyPolicy {
-    private val urlRegex = Regex("""https?://[^\\s<>()"']+""", RegexOption.IGNORE_CASE)
-    private val apkFileRegex = Regex(""".*\\.apk(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
+    private val urlRegex = Regex("""https?://[^\s<>()"']+""", RegexOption.IGNORE_CASE)
+    private val apkFileRegex = Regex(""".*\.apk(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
     private val apkDownloadPathRegex = Regex(
         """.*(?:apk[-_/]?download|download[-_/]?apk|/apk/).*""",
         RegexOption.IGNORE_CASE
