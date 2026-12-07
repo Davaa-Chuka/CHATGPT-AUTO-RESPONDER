@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,24,24,24) }
         root.addView(TextView(this).apply { text="ChatGPT Auto Responder"; textSize=24f })
         root.addView(TextView(this).apply {
-            text="Олон чатны нэр, холбоос хадгална. Арын мониторинг нь архивлаагүй, зөв URL-тай профайлуудыг нэг WebView ашиглан дарааллаар шалгана. Нэгэн зэрэг биш. Хуучин профайлыг устгалгүй архивлана."
+            text="Олон ChatGPT чатны холбоос хадгална. Арын үйлчилгээ чатуудыг нэг WebView ашиглан ээлжлэн шалгана. Assistant-ийн хариу дууссаны дараа AUTO асаалттай бөгөөд хүний оролцоо шаардлагагүй бол 3-г илгээнэ. Хуучин профайлыг устгалгүй архивлана."
             textSize=14f; setPadding(0,12,0,12)
         })
         root.addView(TextView(this).apply { text="Хадгалсан чат профайл" })
@@ -52,7 +52,7 @@ class MainActivity : Activity() {
             }
         })
         root.addView(Button(this).apply {
-            text="WebView туршилтын чатыг нээх"
+            text="ChatGPT WebView нээх / нэвтрэх"
             setOnClickListener {
                 val i = spinner.selectedItemPosition
                 val url = if (i in profiles.indices) profiles[i].optString("url") else ""
@@ -76,6 +76,7 @@ class MainActivity : Activity() {
                     val url=p.optString("url")
                     if(url.isBlank()) Toast.makeText(this@MainActivity,"Эхлээд ChatGPT URL хадгална уу.",Toast.LENGTH_SHORT).show()
                     else {
+                        prefs.edit().putBoolean("monitor_enabled", true).apply()
                         val serviceIntent=Intent(this@MainActivity,ChatMonitorService::class.java)
                         serviceIntent.putExtra("multi_profile_monitor",true)
                         try {
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text="АРЫН МОНИТОРИНГ ЗОГСООХ"
             setOnClickListener {
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
                 stopService(Intent(this@MainActivity,ChatMonitorService::class.java))
                 Toast.makeText(this@MainActivity,"Мониторинг зогсоох хүсэлт илгээлээ.",Toast.LENGTH_SHORT).show()
             }
@@ -105,7 +107,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val auto=Switch(this).apply { text="Автомат хариу (AUTO)"; isChecked=prefs.getBoolean("enabled",false) }; root.addView(auto)
+        val auto=Switch(this).apply { text="AUTO: assistant хариуны дараа 3 илгээх"; isChecked=prefs.getBoolean("enabled",false) }; root.addView(auto)
         auto.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("enabled",checked).apply()
             refreshStatus()
@@ -121,7 +123,7 @@ class MainActivity : Activity() {
             setOnClickListener { prefs.edit().putBoolean("enabled",auto.isChecked).apply(); refreshStatus(); Toast.makeText(this@MainActivity,"AUTO төлөв хадгалагдлаа",Toast.LENGTH_SHORT).show() }
         })
         root.addView(TextView(this).apply {
-            text="АНХААР: URL нь профайл хадгалах/солиход зориулагдсан. Android мэдэгдэл тухайн ярианы URL эсвэл ID-г найдвартай дамжуулдаггүй тул URL-аар мэдэгдлийг баталгаажуулах боломжгүй. Автомат 3-г зөвхөн идэвхтэй профайлын нэр мэдэгдлийн гарчиг, дэд гарчиг эсвэл conversation title-д таарсан үед л илгээхийг оролдоно. Нэр танигдахгүй бол илгээхгүй. APK угсрах, суулгах, утсан дээр турших шаардлагатай үед 3 илгээхгүй."
+            text="АНХААР: Эхлээд ChatGPT WebView-ийг нээж, энэ аппын WebView дотор ChatGPT-д нэвтэрнэ. Дараа нь арын мониторинг эхлүүлнэ. AUTO асаалттай үед assistant-ийн хариу бүрэн дуусаж, чатны URL баталгаажсан, бичих талбар хоосон бөгөөд APK татах/утсан дээр турших зэрэг хүний оролцоо шаардаагүй тохиолдолд л 3 илгээхийг оролдоно. Илгээсэн үйлдлийг дараа нь чатанд бүртгэгдсэн эсэхээр шалгана. Android батарейн хязгаарлалт, force stop эсвэл утас унтарсан үед тасралтгүй ажиллагаа баталгаагүй."
             textSize=13f; setPadding(0,18,0,0)
         })
         setContentView(ScrollView(this).apply { addView(root) })
@@ -168,7 +170,7 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationPermissionRequest)
         } else {
-            StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. Автомат хариу илгээх функц хараахан холбогдоогүй байна.", 7302)
+            StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. AUTO нь зөвхөн мониторинг эхэлж, чатны нөхцөл баталгаажсан үед ажиллана.", 7302)
             Toast.makeText(this, "Мэдэгдлийн туршилт илгээгдлээ.", Toast.LENGTH_SHORT).show()
         }
     }
@@ -177,7 +179,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == notificationPermissionRequest) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. Автомат хариу илгээх функц хараахан холбогдоогүй байна.", 7302)
+                StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. AUTO нь мониторинг эхэлж, чатны нөхцөл баталгаажсан үед ажиллана.", 7302)
                 Toast.makeText(this, "Мэдэгдэл зөвшөөрөгдлөө.", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "Мэдэгдэл зөвшөөрөөгүй тул төлөвийн мэдэгдэл ирэхгүй.", Toast.LENGTH_LONG).show()
@@ -190,8 +192,8 @@ class MainActivity : Activity() {
         val activeCount=profiles.count { !it.optBoolean("archived") }
         status.text = "Идэвхтэй чат: " + p.getString("active_chat_name","Тохируулаагүй") +
             "\nХадгалсан идэвхтэй профайл: $activeCount" +
-            "\nАрын мониторинг: зөвхөн эхлүүлсэн нэг профайл." +
-            "\nБусад профайлын ээлжит мониторинг: хараахан хэрэгжээгүй." +
-            "\nАвтомат хариу 3: хараахан холбогдоогүй."
+            "\nАрын мониторинг: нэг WebView-ээр ээлжлэн шалгана." +
+            "\nAUTO 3: " + (if (p.getBoolean("enabled", false)) "АСААЛТТАЙ" else "УНТРААЛТТАЙ") +
+            "\nAPK татах болон хүний оролцоо шаардсан хүсэлтийг алгасна."
     }
 }

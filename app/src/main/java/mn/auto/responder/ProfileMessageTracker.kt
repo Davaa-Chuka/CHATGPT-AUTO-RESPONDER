@@ -10,7 +10,11 @@ data class ProfileMessageState(
     val lastUserCount: Int = 0,
     val pendingSinceMs: Long = 0L,
     val oneHourAlerted: Boolean = false,
-    val baselineReady: Boolean = false
+    val baselineReady: Boolean = false,
+    val pendingAutoReplyText: String = "",
+    val lastAutoReplyAssistantText: String = "",
+    val autoReplyAttempts: Int = 0,
+    val assistantCandidateText: String = ""
 )
 
 enum class ProfileMessageEvent { BASELINE, NEW_USER_MESSAGE, ASSISTANT_REPLY, NO_CHANGE }
@@ -35,42 +39,67 @@ object ProfileMessageTracker {
                     lastUserText = user,
                     lastAssistantText = assistant,
                     lastUserCount = userCount,
-                    baselineReady = true
+                    baselineReady = true,
+                    assistantCandidateText = ""
                 ),
                 ProfileMessageEvent.BASELINE
             )
         }
 
+        val assistantChanged = assistant.isNotBlank() && assistant != previous.lastAssistantText
         val newUser = user.isNotBlank() &&
             (user != previous.lastUserText || userCount > previous.lastUserCount)
+
+        if (assistantChanged) {
+            // Require the exact same completed assistant text on two separate polls.
+            // This protects against sending "3" in response to a still-growing answer
+            // if the site's streaming indicator is absent or changes.
+            if (assistant == previous.assistantCandidateText) {
+                return Result(
+                    previous.copy(
+                        lastUserText = user.ifBlank { previous.lastUserText },
+                        lastAssistantText = assistant,
+                        lastUserCount = userCount,
+                        pendingSinceMs = 0L,
+                        oneHourAlerted = false,
+                        pendingAutoReplyText = assistant,
+                        autoReplyAttempts = 0,
+                        assistantCandidateText = ""
+                    ),
+                    ProfileMessageEvent.ASSISTANT_REPLY
+                )
+            }
+
+            return Result(
+                previous.copy(
+                    lastUserText = user.ifBlank { previous.lastUserText },
+                    lastUserCount = userCount,
+                    pendingSinceMs = if (newUser) nowMs else previous.pendingSinceMs,
+                    oneHourAlerted = if (newUser) false else previous.oneHourAlerted,
+                    assistantCandidateText = assistant
+                ),
+                if (newUser) ProfileMessageEvent.NEW_USER_MESSAGE else ProfileMessageEvent.NO_CHANGE
+            )
+        }
+
         if (newUser) {
             return Result(
                 previous.copy(
                     lastUserText = user,
-                    lastAssistantText = assistant.ifBlank { previous.lastAssistantText },
                     lastUserCount = userCount,
                     pendingSinceMs = nowMs,
-                    oneHourAlerted = false
+                    oneHourAlerted = false,
+                    assistantCandidateText = ""
                 ),
                 ProfileMessageEvent.NEW_USER_MESSAGE
             )
         }
 
-        val assistantChanged = assistant.isNotBlank() && assistant != previous.lastAssistantText
-        if (assistantChanged) {
-            return Result(
-                previous.copy(
-                    lastAssistantText = assistant,
-                    lastUserCount = userCount,
-                    pendingSinceMs = 0L,
-                    oneHourAlerted = false
-                ),
-                ProfileMessageEvent.ASSISTANT_REPLY
-            )
-        }
-
         return Result(
-            previous.copy(lastUserCount = userCount),
+            previous.copy(
+                lastUserCount = userCount,
+                assistantCandidateText = if (assistant == previous.lastAssistantText) "" else previous.assistantCandidateText
+            ),
             ProfileMessageEvent.NO_CHANGE
         )
     }

@@ -30,6 +30,17 @@ class MessageReplyPolicyTest {
         assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("APK татах: https://example.com/download?id=12"))
     }
 
+    @Test fun manualPhoneInstallOrTestRequestIsSkipped() {
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("APK татаж аваад утсандаа суулгаад шалгаарай."))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Утсан дээрээ туршаад надад хэлээрэй."))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Please test the app on your phone before continuing."))
+    }
+
+    @Test fun screenshotRequestIsSkipped() {
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Please upload a screenshot so I can verify the issue."))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Дэлгэцийн зураг илгээнэ үү."))
+    }
+
     @Test fun ordinaryUrlDoesNotBlockReply() {
         assertTrue(MessageReplyPolicy.shouldSendAutomaticThree("Энэ холбоосыг үзээрэй: https://example.com/help"))
     }

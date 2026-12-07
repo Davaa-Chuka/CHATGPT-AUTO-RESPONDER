@@ -8,6 +8,7 @@ class ProfileMessageTrackerTest {
         val r = ProfileMessageTracker.observe(ProfileMessageState(), "old question", "old answer", 2, 1000L)
         assertEquals(ProfileMessageEvent.BASELINE, r.event)
         assertEquals(0L, r.state.pendingSinceMs)
+        assertTrue(r.state.pendingAutoReplyText.isEmpty())
     }
 
     @Test fun newUserMessageStartsItsOwnPendingClock() {
@@ -18,11 +19,39 @@ class ProfileMessageTrackerTest {
         assertFalse(r.state.oneHourAlerted)
     }
 
-    @Test fun assistantReplyClearsPendingState() {
+    @Test fun assistantReplyRequiresTwoStableObservations() {
         val pending = ProfileMessageState("question", "old answer", 1, 5000L, false, true)
-        val r = ProfileMessageTracker.observe(pending, "question", "new answer", 1, 6000L)
-        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, r.event)
-        assertEquals(0L, r.state.pendingSinceMs)
+        val first = ProfileMessageTracker.observe(pending, "question", "new answer", 1, 6000L)
+        assertEquals(ProfileMessageEvent.NO_CHANGE, first.event)
+        assertEquals("new answer", first.state.assistantCandidateText)
+        assertTrue(first.state.pendingAutoReplyText.isEmpty())
+
+        val second = ProfileMessageTracker.observe(first.state, "question", "new answer", 1, 11000L)
+        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, second.event)
+        assertEquals(0L, second.state.pendingSinceMs)
+        assertEquals("new answer", second.state.pendingAutoReplyText)
+        assertTrue(second.state.assistantCandidateText.isEmpty())
+    }
+
+    @Test fun assistantReplyIsNotLostWhenBothTurnsChangeBetweenPolls() {
+        val previous = ProfileMessageState("old question", "old answer", 1, baselineReady = true)
+        val first = ProfileMessageTracker.observe(previous, "new question", "new answer", 2, 9000L)
+        assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, first.event)
+        assertEquals("new question", first.state.lastUserText)
+        assertEquals("new answer", first.state.assistantCandidateText)
+
+        val second = ProfileMessageTracker.observe(first.state, "new question", "new answer", 2, 14000L)
+        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, second.event)
+        assertEquals("new answer", second.state.pendingAutoReplyText)
+    }
+
+    @Test fun changingPartialAssistantTextResetsStabilityCandidate() {
+        val baseline = ProfileMessageState("question", "old answer", 1, baselineReady = true)
+        val first = ProfileMessageTracker.observe(baseline, "question", "partial", 1, 6000L)
+        val second = ProfileMessageTracker.observe(first.state, "question", "partial plus more", 1, 9000L)
+        assertEquals(ProfileMessageEvent.NO_CHANGE, second.event)
+        assertEquals("partial plus more", second.state.assistantCandidateText)
+        assertTrue(second.state.pendingAutoReplyText.isEmpty())
     }
 
     @Test fun identicalTextWithHigherCountIsNewMessage() {

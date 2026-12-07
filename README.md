@@ -1,33 +1,43 @@
 # ChatGPT Auto Responder (Android)
 
-## Chat Profile Manager
-- Saves multiple chat profiles with a display name and ChatGPT conversation URL.
-- Add a continuation chat, update a profile URL, activate one profile, and archive old profiles without deleting them.
-- The active profile name is the only identity used by the notification listener.
-- URLs are saved for profile organization. Android ChatGPT notifications do not reliably expose conversation URLs or IDs, so a saved URL cannot prove which conversation generated a notification.
+## Purpose
+Monitor registered ChatGPT conversations and, when enabled, automatically send the continuation command `3` after a completed assistant response.
 
-## Safety
-- AUTO is off by default.
-- Sends exactly `3` only if the active profile name appears in notification identity metadata (title, subtitle, or conversation title).
-- Never identifies a chat from the message body.
-- If chat identity is missing or uncertain, it does nothing.
-- APK build/install/device-test requests trigger an alert and never send `3`.
-- Uses notification RemoteInput only when ChatGPT provides a reply action; otherwise it alerts.
+## Chat profile manager
+- Save multiple ChatGPT conversation profiles by name and URL.
+- Add a continuation chat, update a profile URL, activate a profile, or archive an old profile without deleting it.
+- The foreground service uses one authenticated WebView and checks non-archived, valid profiles sequentially (not simultaneously).
+- Each profile has its own persisted message state so a response in one chat is not confused with another chat.
+
+## Automatic reply rules
+- AUTO is off by default and must be explicitly enabled by the user.
+- A reply is considered only after the assistant message is complete; while the page indicates generation is still in progress, the service waits for a later pass.
+- The exact registered conversation URL must match the page currently loaded.
+- The app sends exactly `3` only when the composer is present, empty, and the send control is enabled. It never overwrites an unsent draft.
+- After tapping Send, the app checks whether a user message containing exactly `3` appeared in the conversation. If that cannot be verified, it reports the uncertainty and does not send a duplicate.
+- APK download links and explicit requests for manual phone/device testing, installation, or screenshots are skipped. AUTO does not bypass a required human action.
+- If the page, login, composer, or send button cannot be verified, it does not send.
 
 ## Setup
-1. Download the latest successful `ChatGPT-Auto-Responder-debug` artifact from GitHub Actions and install it.
-2. Grant notification permission and enable Notification Access.
-3. Add a chat profile with its recognizable title and copied ChatGPT conversation URL.
-4. Select it and tap **Сонгосон профайлыг идэвхжүүлэх**.
-5. Keep AUTO off until notification identity and reply behavior are verified on the phone.
-6. Allow background operation in Android battery settings if available. Do not Force stop the app.
+1. Install the latest successful `ChatGPT-Auto-Responder-debug` APK from GitHub Actions.
+2. Open the app and add the exact ChatGPT conversation URL for each chat you want monitored.
+3. Tap **ChatGPT WebView нээх / нэвтрэх** and sign in to ChatGPT inside the app's WebView. This WebView session is separate from Chrome and the ChatGPT Android app.
+4. Return to the app and start background monitoring.
+5. Enable AUTO only after confirming the correct conversation is open and the service is reporting its status.
+6. Allow notifications and set the app's battery use to unrestricted / allow background activity in Android settings where available.
 
-A successful APK build does not prove notification replies work. The Android app may omit chat identity metadata or a RemoteInput action; the app intentionally fails closed.
+## Reliability limits
+- The app uses a foreground service and makes a best-effort restart after device reboot if monitoring was explicitly left enabled. Android/phone-vendor battery management, force stop, reboot restrictions, network loss, sign-in expiry, or ChatGPT website changes can still interrupt monitoring. Continuous 24/7 operation cannot be guaranteed.
+- Multiple profiles are checked sequentially. With more profiles, each individual chat is revisited less frequently.
+- This is browser UI automation through an authenticated WebView, not a supported ChatGPT API integration. ChatGPT may change its page structure; if the composer or message markers change, automatic sending fails closed and reports an error.
+- Assistant text must remain identical across two separate polling visits before the app considers it complete.
+- A successful unit test or APK build does not prove that a real ChatGPT conversation was read or that `3` was accepted. Real-device testing is required before relying on AUTO.
+- The app does not store the user's ChatGPT password. The user signs in directly to ChatGPT inside the WebView.
 
-
-## APK download skip rule (new)
-- `MessageReplyPolicy.shouldSendAutomaticThree(messageBody)` is the message-body rule for the intended conversation reader.
-- If the actual message contains a direct `.apk` download URL, an APK download path, or a URL explicitly described as an APK download, the policy returns `false`: do not send `3`.
-- For an ordinary non-empty message without an APK download link, the policy returns `true`.
-- This is only the content decision rule. It does not itself read a ChatGPT conversation or send a reply.
-- The existing notification-listener implementation is not the required background conversation reader/sender and must not be represented as satisfying that requirement. The policy must be called by the eventual registered-conversation message reader before any reply is sent.
+## Development checks
+The GitHub Actions workflow runs:
+```sh
+gradle testDebugUnitTest
+gradle assembleDebug
+```
+The APK is uploaded as the `ChatGPT-Auto-Responder-debug` workflow artifact only if tests and build both pass.

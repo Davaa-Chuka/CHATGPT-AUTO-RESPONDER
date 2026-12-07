@@ -1,13 +1,10 @@
 package mn.auto.responder
 
 /**
- * Reply policy for a message already read from a registered ChatGPT conversation.
- * APK download messages must be skipped; ordinary non-empty messages may receive "3".
- *
- * This class does not read conversations or send replies.
+ * Reply policy for a completed assistant message in a registered ChatGPT conversation.
+ * APK downloads and messages requiring a real person/device action are skipped.
  */
 object MessageReplyPolicy {
-    // Raw Kotlin strings use a single backslash for regex escapes.
     private val urlRegex = Regex("""https?://[^\s<>()"']+""", RegexOption.IGNORE_CASE)
     private val apkFileRegex = Regex(""".*\.apk(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
     private val apkDownloadPathRegex = Regex(
@@ -17,6 +14,57 @@ object MessageReplyPolicy {
     private val apkDownloadLabelRegex = Regex(
         """(?:apk.{0,35}(?:татах|download|скачать)|(?:татах|download|скачать).{0,35}apk)""",
         RegexOption.IGNORE_CASE
+    )
+
+    private val humanActionPhrases = listOf(
+        "apk татаж аваад",
+        "apk татаж ав",
+        "apk татаж авах",
+        "apk download",
+        "download apk",
+        "apk татах",
+        "apk суулга",
+        "apk суулгаад",
+        "apk-г суулга",
+        "суулгаж шалга",
+        "суулгаж турш",
+        "утсан дээрээ турш",
+        "утсан дээр турш",
+        "утсан дээрээ шалга",
+        "утсан дээр шалгаж",
+        "утсан дээр шалга",
+        "утсандаа суулга",
+        "утсандаа суулгаж",
+        "утсаараа шалга",
+        "гар утсан дээр турш",
+        "зураг илгээ",
+        "зураг явуул",
+        "дэлгэцийн зураг илгээ",
+        "screenshot илгээ",
+        "screenshot явуул",
+        "upload a screenshot",
+        "send a screenshot",
+        "please upload the image",
+        "please send the image",
+        "test it on your phone",
+        "test the app on your phone",
+        "test it on your device",
+        "please test on your phone",
+        "try it on your phone",
+        "install it on your phone",
+        "install the app on your phone",
+        "please install the app",
+        "install the app",
+        "download and install",
+        "install the apk",
+        "install apk",
+        "apk download link",
+        "download the apk",
+        "run it on your device",
+        "grant notification access",
+        "enable notification access",
+        "log in to the webview",
+        "sign in to the webview"
     )
 
     fun shouldSendAutomaticThree(message: String): Boolean {
@@ -31,10 +79,12 @@ object MessageReplyPolicy {
             }
         }
 
-        // Some download pages do not expose ".apk" in the URL but label the link as an APK download.
         if (urlRegex.containsMatchIn(message) && apkDownloadLabelRegex.containsMatchIn(message)) {
             return false
         }
+
+        val normalizedMessage = message.lowercase()
+        if (humanActionPhrases.any { normalizedMessage.contains(it) }) return false
 
         return true
     }
