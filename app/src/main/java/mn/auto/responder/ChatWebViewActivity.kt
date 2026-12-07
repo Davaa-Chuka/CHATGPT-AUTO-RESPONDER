@@ -153,9 +153,11 @@ class ChatWebViewActivity : Activity() {
               cls:(typeof e.className==='string'?e.className:'').slice(0,90),direct:direct.slice(0,180),
               textLength:norm(e).length,visible:rect.width>0&&rect.height>0};
           }).filter(x=>x.visible&&x.direct.length>12).slice(-24):[];
+          const mainText=norm(main),bodyText=norm(document.body);
+          const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
           return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,counts:counts,
-            editor:editors.length>0,editorCount:editors.length,mainText:norm(main).slice(-1500),
-            bodyText:norm(document.body).slice(-1800),candidates:unique,textSamples:textSamples});
+            loading:loading,editor:editors.length>0,editorCount:editors.length,mainText:mainText.slice(-1500),
+            bodyText:bodyText.slice(-1800),candidates:unique,textSamples:textSamples});
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
@@ -163,7 +165,7 @@ class ChatWebViewActivity : Activity() {
                 val counts = o.optJSONObject("counts")?.toString() ?: "тооллого алга"
                 val candidates = o.optJSONArray("candidates")?.toString()?.take(900) ?: "candidate алга"
                 val samples = o.optJSONArray("textSamples")?.toString()?.take(1800) ?: "text sample алга"
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nSelector тооллого: $counts\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(500)}\nBODY: ${o.optString("bodyText").takeLast(500)}\nDOM CANDIDATE: $candidates\nTEXT SAMPLE: $samples\nОношилгоо: 3 илгээгээгүй."
+                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nЧатын агуулга ачаалж байна: ${o.optBoolean("loading")}\nSelector тооллого: $counts\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(500)}\nBODY: ${o.optString("bodyText").takeLast(500)}\nDOM CANDIDATE: $candidates\nTEXT SAMPLE: $samples\nОношилгоо: 3 илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
