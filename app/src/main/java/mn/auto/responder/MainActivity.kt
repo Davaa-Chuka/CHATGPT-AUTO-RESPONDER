@@ -177,7 +177,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == notificationPermissionRequest) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. Автомат хариу илгээх функц хараахан холбогдоогүй байна.", 7302)
+                StatusNotifications.show(this, "Мэдэгдэл идэвхтэй", "Туршилтын мэдэгдэл амжилттай. AUTO нь мониторинг эхэлж, чатны нөхцөл баталгаажсан үед ажиллана.", 7302)
                 Toast.makeText(this, "Мэдэгдэл зөвшөөрөгдлөө.", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "Мэдэгдэл зөвшөөрөөгүй тул төлөвийн мэдэгдэл ирэхгүй.", Toast.LENGTH_LONG).show()
@@ -190,8 +190,8 @@ class MainActivity : Activity() {
         val activeCount=profiles.count { !it.optBoolean("archived") }
         status.text = "Идэвхтэй чат: " + p.getString("active_chat_name","Тохируулаагүй") +
             "\nХадгалсан идэвхтэй профайл: $activeCount" +
-            "\nАрын мониторинг: зөвхөн эхлүүлсэн нэг профайл." +
-            "\nБусад профайлын ээлжит мониторинг: хараахан хэрэгжээгүй." +
-            "\nАвтомат хариу 3: хараахан холбогдоогүй."
+            "\nАрын мониторинг: нэг WebView-ээр ээлжлэн шалгана." +
+            "\nAUTO 3: " + (if (p.getBoolean("enabled", false)) "АСААЛТТАЙ" else "УНТРААЛТТАЙ") +
+            "\nAPK татах болон хүний оролцоо шаардсан хүсэлтийг алгасна."
     }
 }
