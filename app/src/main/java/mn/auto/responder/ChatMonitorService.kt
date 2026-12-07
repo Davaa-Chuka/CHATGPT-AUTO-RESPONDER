@@ -39,6 +39,7 @@ class ChatMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(9200, ongoingNotification("Чат мониторинг эхэлж байна"))
         if (intent?.getBooleanExtra("multi_profile_monitor", false) == true) {
             loadRegisteredProfiles()
         } else {
