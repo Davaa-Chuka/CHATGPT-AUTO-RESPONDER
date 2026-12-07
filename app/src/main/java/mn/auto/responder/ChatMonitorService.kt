@@ -323,7 +323,7 @@ class ChatMonitorService : Service() {
                 )
                 persistStates()
                 notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх товч дарагдлаа. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
-                handler.postDelayed({ verifyAutomaticThree(profile, view) }, 1500L)
+                handler.postDelayed({ verifyAutomaticThree(profile, view, state.lastUserCount) }, 1500L)
             } else {
                 val attempts = state.autoReplyAttempts + 1
                 if (attempts >= 3) {
@@ -339,7 +339,7 @@ class ChatMonitorService : Service() {
         }
     }
 
-    private fun verifyAutomaticThree(profile: Profile, view: WebView) {
+    private fun verifyAutomaticThree(profile: Profile, view: WebView, previousUserCount: Int) {
         if (!active || !sameChat(profile.url, view.url.orEmpty())) {
             moveToNextProfile()
             return
@@ -347,11 +347,13 @@ class ChatMonitorService : Service() {
         val js = """(function(){
           const users=[...document.querySelectorAll('[data-message-author-role="user"]')];
           const last=users.length?users[users.length-1]:null;
-          return JSON.stringify({text:(last?.innerText||last?.textContent||'').trim()});
+          return JSON.stringify({count:users.length,text:(last?.innerText||last?.textContent||'').trim()});
         })()"""
         view.evaluateJavascript(js) { raw ->
-            val latest = try { JSONObject(decode(raw)).optString("text").trim() } catch (_: Exception) { "" }
-            if (latest == "3") {
+            val result = try { JSONObject(decode(raw)) } catch (_: Exception) { JSONObject() }
+            val latest = result.optString("text").trim()
+            val currentUserCount = result.optInt("count")
+            if (latest == "3" && currentUserCount > previousUserCount) {
                 notifyUser("Автомат 3 баталгаажлаа", "${profile.name}: хэрэглэгчийн 3 мессеж чатанд бүртгэгдлээ.")
             } else {
                 notifyUser("3 илгээлт баталгаажаагүй", "${profile.name}: товч дарагдсан ч 3 мессеж чатанд бүртгэгдсэнийг баталж чадсангүй. Давхар илгээхгүй.")
