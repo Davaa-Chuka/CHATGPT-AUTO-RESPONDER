@@ -33,6 +33,7 @@ class MessageReplyPolicyTest {
     @Test fun manualPhoneInstallOrTestRequestIsSkipped() {
         assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("APK татаж аваад утсандаа суулгаад шалгаарай."))
         assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Утсан дээрээ туршаад надад хэлээрэй."))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Please test the app on your phone before continuing."))
     }
 
     @Test fun screenshotRequestIsSkipped() {
