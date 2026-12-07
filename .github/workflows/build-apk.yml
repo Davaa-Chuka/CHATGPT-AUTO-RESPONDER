@@ -6,6 +6,7 @@ on:
     paths:
       - 'app/**'
       - '*.gradle'
+      - '**/*.gradle'
       - 'settings.gradle'
       - '.github/workflows/build-apk.yml'
       - 'README.md'
@@ -27,6 +28,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run unit tests
+        run: gradle testDebugUnitTest
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
