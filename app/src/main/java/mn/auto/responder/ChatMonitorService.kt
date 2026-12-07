@@ -199,7 +199,7 @@ class ChatMonitorService : Service() {
           const nodes=[...document.querySelectorAll('[data-message-author-role]')];
           const users=nodes.filter(e=>e.getAttribute('data-message-author-role')==='user');
           const assistants=nodes.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
-          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\\s+/g,' ').trim();
+          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
           const mainText=norm(document.querySelector('main'));
           const bodyText=norm(document.body);
           const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
