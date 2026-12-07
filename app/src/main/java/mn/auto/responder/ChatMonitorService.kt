@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -131,6 +132,14 @@ class ChatMonitorService : Service() {
             settings.databaseEnabled = true
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+            val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+            measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
+            layout(0, 0, width, height)
+            onResume()
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     val p = currentProfile() ?: return
@@ -148,6 +157,7 @@ class ChatMonitorService : Service() {
                 }
             }
         }
+        WebView.resumeTimers()
         visitCurrentProfile()
     }
 
@@ -270,14 +280,14 @@ class ChatMonitorService : Service() {
           const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
           const streaming=buttons.some(b=>label(b).includes('stop generating')||label(b).includes('stop streaming')||label(b).includes('stop-button'));
           if(streaming) return JSON.stringify({status:'streaming'});
-          const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"]')].filter(e=>e.getClientRects().length>0);
+          const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"]')];
           const editor=editors.find(e=>e.id==='prompt-textarea') ||
             editors.find(e=>e.getAttribute('role')==='textbox') || editors[0];
           if(!editor) return JSON.stringify({status:'no_editor'});
           const draft=(editor.innerText||editor.value||'').trim();
           if(draft.length>0) return JSON.stringify({status:'draft_present'});
           const send=document.querySelector('button[data-testid="send-button"]') ||
-            buttons.find(b=>b.getClientRects().length>0 && /send prompt|send message/i.test(label(b)));
+            buttons.find(b=>/send prompt|send message/i.test(label(b)));
           if(!send) return JSON.stringify({status:'no_send_button'});
           if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
           editor.focus();
