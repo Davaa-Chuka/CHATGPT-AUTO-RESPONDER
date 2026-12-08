@@ -195,7 +195,7 @@ class ChatWebViewActivity : Activity() {
             const chain=[];let cur=node;
             for(let depth=0;cur&&depth<5;depth++,cur=cur.parentElement){
               const direct=[...cur.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE)
-                .map(n=>n.textContent||'').join(' ').replace(/\\s+/g,' ').trim();
+                .map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();
               chain.push({tag:cur.tagName,role:cur.getAttribute('role')||'',
                 testid:cur.getAttribute('data-testid')||'',author:cur.getAttribute('data-message-author-role')||'',
                 cls:(typeof cur.className==='string'?cur.className:'').slice(0,180),
