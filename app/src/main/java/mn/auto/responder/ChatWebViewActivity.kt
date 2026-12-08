@@ -79,11 +79,11 @@ class ChatWebViewActivity : Activity() {
             text = "ОНОШИЛГОО ХУУЛАХ"
             setOnClickListener {
                 if (lastDiagnosticReport.isBlank()) {
-                    status.append("\\nЭхлээд ЧАТ ШАЛГАХ товчийг дарна уу.")
+                    status.append("\nЭхлээд ЧАТ ШАЛГАХ товчийг дарна уу.")
                 } else {
                     val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ChatGPT DOM diagnostics", lastDiagnosticReport))
-                    status.append("\\nБүтэн оношилгоог clipboard-д хууллаа.")
+                    status.append("\nБүтэн оношилгоог clipboard-д хууллаа.")
                     StatusNotifications.show(this@ChatWebViewActivity, "Оношилгоо хууллаа", "Бүтэн DOM тайлан clipboard-д хадгалагдлаа.", 8104)
                 }
             }
@@ -225,8 +225,8 @@ class ChatWebViewActivity : Activity() {
                 val frames = o.optJSONArray("frames")?.toString()?.take(1400) ?: "iframe алга"
                 val ancestors = o.optJSONArray("ancestorSamples")?.toString()?.take(9000) ?: "ancestor sample алга"
                 val extra = o.optJSONObject("extraCounts")?.toString() ?: "нэмэлт тооллого алга"
-                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS\\nНэр: $chatName\\nURL: ${o.optString("url")}\\nDOM: ${o.optString("ready")}\\nLoading: ${o.optBoolean("loading")}\\nSelectors: $counts\\nExtra: $extra\\nEditor: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nMAIN: ${o.optString("mainText")}\\nBODY: ${o.optString("bodyText")}\\nCANDIDATES: $candidates\\nTEXT SAMPLES: $samples\\nDEEP TEXT: $deep\\nANCESTOR SAMPLES: $ancestors\\nIFRAMES: $frames"
-                status.text = "ЧАТ ШАЛГАЛТ\\nНэр: $chatName\\nDOM: ${o.optString("ready")} | Loading: ${o.optBoolean("loading")}\\nSelector: $counts\\nНэмэлт: $extra\\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nANCESTOR SAMPLE: $ancestors\\nDEEP TEXT: $deep\\nIFRAME: $frames\\nTEXT SAMPLE: $samples\\nCANDIDATE: $candidates\\nMAIN: ${o.optString("mainText").takeLast(400)}\\nОношилгоо: 3 илгээгээгүй."
+                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS\nНэр: $chatName\nURL: ${o.optString("url")}\nDOM: ${o.optString("ready")}\nLoading: ${o.optBoolean("loading")}\nSelectors: $counts\nExtra: $extra\nEditor: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText")}\nBODY: ${o.optString("bodyText")}\nCANDIDATES: $candidates\nTEXT SAMPLES: $samples\nDEEP TEXT: $deep\nANCESTOR SAMPLES: $ancestors\nIFRAMES: $frames"
+                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM: ${o.optString("ready")} | Loading: ${o.optBoolean("loading")}\nSelector: $counts\nНэмэлт: $extra\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nANCESTOR SAMPLE: $ancestors\nDEEP TEXT: $deep\nIFRAME: $frames\nTEXT SAMPLE: $samples\nCANDIDATE: $candidates\nMAIN: ${o.optString("mainText").takeLast(400)}\nОношилгоо: 3 илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
