@@ -316,7 +316,7 @@ class ChatMonitorService : Service() {
           // No timer: revalidate the current URL, composer and streaming state,
           // populate the composer, and click in one synchronous JS task.
           const currentUrl=new URL(location.href);
-          const expectedUrl=new URL('${profile.url}');
+          const expectedUrl=new URL(${JSONObject.quote(profile.url)});
           const effectivePort=u=>u.port || '443';
           const normalizedPath=u=>u.pathname.replace(/\/+$/,'');
           if(currentUrl.protocol!=='https:' || expectedUrl.protocol!=='https:' ||
