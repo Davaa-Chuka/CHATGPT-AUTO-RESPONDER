@@ -335,22 +335,35 @@ class ChatMonitorService : Service() {
           const currentSend=document.querySelector('button[data-testid="send-button"]') ||
             currentButtons.find(b=>/send prompt|send message/i.test(label(b)));
           if(!editor.isConnected || currentDraft!=='3' || nowStreaming || !currentSend ||
-             !currentSend.isConnected || currentSend.disabled || currentSend.getAttribute('aria-disabled')==='true')
+             !currentSend.isConnected || currentSend.disabled || currentSend.getAttribute('aria-disabled')==='true'){
+            // The composer was empty before this task, so remove only the text
+            // inserted by this task if the final safety check fails.
+            if(editor.isConnected && currentDraft==='3'){
+              if(editor.isContentEditable) editor.textContent='';
+              else {
+                const proto=Object.getPrototypeOf(editor);
+                const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+                if(setter) setter.call(editor,''); else editor.value='';
+              }
+              editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward',data:null}));
+              editor.dispatchEvent(new Event('change',{bubbles:true}));
+            }
             return JSON.stringify({status:'safety_check_failed'});
+          }
           currentSend.click();
           return JSON.stringify({status:'clicked'});
         })()"""
         view.evaluateJavascript(js) { raw ->
             if (!active || currentProfile()?.url != profile.url || !sameChat(profile.url, view.url.orEmpty())) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
-            if (status == "queued") {
+            if (status == "clicked") {
                 states[profile.url] = state.copy(
                     pendingAutoReplyText = "",
                     lastAutoReplyAssistantText = assistantText,
                     autoReplyAttempts = 0
                 )
                 persistStates()
-                notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх үйлдлийг аюулгүй нөхцөлөөр хүлээлгэв. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
+                notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх товч дарагдлаа. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
                 handler.postDelayed({ verifyAutomaticThree(profile, view, state.lastUserCount) }, 1500L)
             } else {
                 val attempts = state.autoReplyAttempts + 1
