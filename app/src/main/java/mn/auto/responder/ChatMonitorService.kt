@@ -83,7 +83,7 @@ class ChatMonitorService : Service() {
                 val p = array.getJSONObject(i)
                 val url = p.optString("url").trim()
                 val name = p.optString("name").ifBlank { "Чат ${i + 1}" }
-                val valid = url.startsWith("https://chatgpt.com/c/") || url.startsWith("https://chat.openai.com/c/")
+                val valid = ChatUrlPolicy.isValidChatUrl(url)
                 if (!p.optBoolean("archived") && valid && profiles.none { it.url == url }) {
                     profiles.add(Profile(name, url))
                 }
@@ -173,11 +173,8 @@ class ChatMonitorService : Service() {
 
     private fun currentProfile(): Profile? = profiles.getOrNull(index)
 
-    private fun sameChat(expectedUrl: String, actualUrl: String): Boolean = try {
-        val a = android.net.Uri.parse(expectedUrl)
-        val b = android.net.Uri.parse(actualUrl)
-        a.host == b.host && a.path?.trimEnd('/') == b.path?.trimEnd('/')
-    } catch (_: Exception) { false }
+    private fun sameChat(expectedUrl: String, actualUrl: String): Boolean =
+        ChatUrlPolicy.sameConversation(expectedUrl, actualUrl)
 
     private fun visitCurrentProfile() {
         if (!active || profiles.isEmpty()) return
