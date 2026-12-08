@@ -317,8 +317,13 @@ class ChatMonitorService : Service() {
           // populate the composer, and click in one synchronous JS task.
           const currentUrl=new URL(location.href);
           const expectedUrl=new URL('${profile.url}');
-          if(currentUrl.protocol!=='https:' || currentUrl.hostname!==expectedUrl.hostname ||
-             currentUrl.pathname.replace(/\\/$/,'')!==expectedUrl.pathname.replace(/\\/$/,''))
+          const effectivePort=u=>u.port || '443';
+          const normalizedPath=u=>u.pathname.replace(/\/+$/,'');
+          if(currentUrl.protocol!=='https:' || expectedUrl.protocol!=='https:' ||
+             currentUrl.username!=='' || currentUrl.password!=='' || currentUrl.hash!=='' ||
+             currentUrl.hostname.toLowerCase()!==expectedUrl.hostname.toLowerCase() ||
+             effectivePort(currentUrl)!==effectivePort(expectedUrl) ||
+             normalizedPath(currentUrl)!==normalizedPath(expectedUrl))
             return JSON.stringify({status:'conversation_changed'});
           editor.focus();
           if(editor.isContentEditable){ editor.textContent='3'; }
