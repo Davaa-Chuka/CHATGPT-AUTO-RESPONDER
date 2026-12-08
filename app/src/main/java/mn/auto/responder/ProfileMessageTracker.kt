@@ -117,6 +117,13 @@ object ProfileMessageTracker {
         )
     }
 
+    /** A process restart invalidates an unsent action: re-checking the chat must create a fresh reply decision. */
+    fun afterServiceRestart(state: ProfileMessageState): ProfileMessageState = state.copy(
+        pendingAutoReplyText = "",
+        autoReplyAttempts = 0,
+        assistantCandidateText = ""
+    )
+
     fun shouldAlertOneHour(state: ProfileMessageState, nowMs: Long): Boolean =
         state.pendingSinceMs > 0L &&
             !state.oneHourAlerted &&
