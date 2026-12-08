@@ -10,29 +10,34 @@ import android.net.Uri
 object ChatUrlPolicy {
     private val allowedHosts = setOf("chatgpt.com", "chat.openai.com")
 
-    fun isValidChatUrl(value: String): Boolean = try {
-        val uri = Uri.parse(value.trim())
-        val host = uri.host?.lowercase() ?: return false
-        uri.scheme.equals("https", ignoreCase = true) &&
-            host in allowedHosts &&
-            uri.userInfo == null &&
-            (uri.port == -1 || uri.port == 443) &&
-            uri.fragment == null &&
-            isConversationPath(uri.path)
-    } catch (_: Exception) {
-        false
+    fun isValidChatUrl(value: String): Boolean {
+        return try {
+            val uri = Uri.parse(value.trim())
+            val host = uri.host?.lowercase()
+            host != null &&
+                uri.scheme.equals("https", ignoreCase = true) &&
+                host in allowedHosts &&
+                uri.userInfo == null &&
+                (uri.port == -1 || uri.port == 443) &&
+                uri.fragment == null &&
+                isConversationPath(uri.path)
+        } catch (_: Exception) {
+            false
+        }
     }
 
-    fun sameConversation(expectedUrl: String, actualUrl: String): Boolean = try {
+    fun sameConversation(expectedUrl: String, actualUrl: String): Boolean {
         if (!isValidChatUrl(expectedUrl) || !isValidChatUrl(actualUrl)) return false
-        val expected = Uri.parse(expectedUrl.trim())
-        val actual = Uri.parse(actualUrl.trim())
-        expected.scheme.equals(actual.scheme, ignoreCase = true) &&
-            expected.host.equals(actual.host, ignoreCase = true) &&
-            effectivePort(expected) == effectivePort(actual) &&
-            expected.path?.trimEnd('/') == actual.path?.trimEnd('/')
-    } catch (_: Exception) {
-        false
+        return try {
+            val expected = Uri.parse(expectedUrl.trim())
+            val actual = Uri.parse(actualUrl.trim())
+            expected.scheme.equals(actual.scheme, ignoreCase = true) &&
+                expected.host.equals(actual.host, ignoreCase = true) &&
+                effectivePort(expected) == effectivePort(actual) &&
+                expected.path?.trimEnd('/') == actual.path?.trimEnd('/')
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun effectivePort(uri: Uri): Int = if (uri.port == -1) 443 else uri.port
