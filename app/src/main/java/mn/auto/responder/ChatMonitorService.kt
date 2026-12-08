@@ -301,50 +301,45 @@ class ChatMonitorService : Service() {
         val js = """(function(){
           const buttons=[...document.querySelectorAll('button')];
           const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
-          const streaming=buttons.some(b=>label(b).includes('stop generating')||label(b).includes('stop streaming')||label(b).includes('stop-button'));
+          const streaming=buttons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
           if(streaming) return JSON.stringify({status:'streaming'});
           const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"]')];
           const editor=editors.find(e=>e.id==='prompt-textarea') ||
             editors.find(e=>e.getAttribute('role')==='textbox') || editors[0];
-          if(!editor) return JSON.stringify({status:'no_editor'});
+          if(!editor || !editor.isConnected) return JSON.stringify({status:'no_editor'});
           const draft=(editor.innerText||editor.value||'').trim();
           if(draft.length>0) return JSON.stringify({status:'draft_present'});
           const send=document.querySelector('button[data-testid="send-button"]') ||
-            buttons.find(b=>/send prompt|send message/i.test(label(b)));
-          if(!send) return JSON.stringify({status:'no_send_button'});
+            [...document.querySelectorAll('button')].find(b=>/send prompt|send message/i.test(label(b)));
+          if(!send || !send.isConnected) return JSON.stringify({status:'no_send_button'});
           if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
+          // No timer: revalidate the current URL, composer and streaming state,
+          // populate the composer, and click in one synchronous JS task.
+          const currentUrl=new URL(location.href);
+          const expectedUrl=new URL('${profile.url}');
+          if(currentUrl.protocol!=='https:' || currentUrl.hostname!==expectedUrl.hostname ||
+             currentUrl.pathname.replace(/\\/$/,'')!==expectedUrl.pathname.replace(/\\/$/,''))
+            return JSON.stringify({status:'conversation_changed'});
           editor.focus();
-          if(editor.isContentEditable){
-            editor.textContent='3';
-          } else {
+          if(editor.isContentEditable){ editor.textContent='3'; }
+          else {
             const proto=Object.getPrototypeOf(editor);
             const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
             if(setter) setter.call(editor,'3'); else editor.value='3';
           }
           editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'3'}));
           editor.dispatchEvent(new Event('change',{bubbles:true}));
-          let tries=0;
-          const submitWhenReady=()=>{
-            // Abort if the user edits the composer or the page changes while waiting.
-            const currentDraft=(editor.innerText||editor.value||'').trim();
-            const currentButtons=[...document.querySelectorAll('button')];
-            const stillStreaming=currentButtons.some(b=>{
-              const text=label(b);
-              return text.includes('stop generating')||text.includes('stop streaming')||text.includes('stop-button');
-            });
-            const stillSafe=editor.isConnected && send.isConnected &&
-              currentDraft==='3' && !stillStreaming;
-            if(!stillSafe) return;
-            if(!send.disabled && send.getAttribute('aria-disabled')!=='true'){
-              send.click();
-            } else if(++tries<8){
-              setTimeout(submitWhenReady,100);
-            }
-          };
-          setTimeout(submitWhenReady,100);
-          return JSON.stringify({status:'queued'});
+          const currentDraft=(editor.innerText||editor.value||'').trim();
+          const currentButtons=[...document.querySelectorAll('button')];
+          const nowStreaming=currentButtons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
+          const currentSend=document.querySelector('button[data-testid="send-button"]') ||
+            currentButtons.find(b=>/send prompt|send message/i.test(label(b)));
+          if(!editor.isConnected || currentDraft!=='3' || nowStreaming || !currentSend ||
+             !currentSend.isConnected || currentSend.disabled || currentSend.getAttribute('aria-disabled')==='true')
+            return JSON.stringify({status:'safety_check_failed'});
+          currentSend.click();
+          return JSON.stringify({status:'clicked'});
         })()"""
-
         view.evaluateJavascript(js) { raw ->
             if (!active || currentProfile()?.url != profile.url || !sameChat(profile.url, view.url.orEmpty())) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
