@@ -102,6 +102,7 @@ class ChatWebViewActivity : Activity() {
                         status.append("\nАрын мониторингийн үйлчилгээ эхлүүлэх хүсэлт илгээлээ.")
                     } catch (e: Exception) {
                         monitoring = false
+                        getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
                         status.append("\nАрын үйлчилгээ эхэлсэнгүй: ${e.message}")
                         StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг эхэлсэнгүй", "$chatName: Android үйлчилгээ эхлүүлж чадсангүй.", 8110)
                     }
