@@ -327,11 +327,13 @@ class ChatMonitorService : Service() {
           const submitWhenReady=()=>{
             // Abort if the user edits the composer or the page changes while waiting.
             const currentDraft=(editor.innerText||editor.value||'').trim();
+            const currentButtons=[...document.querySelectorAll('button')];
+            const stillStreaming=currentButtons.some(b=>{
+              const text=label(b);
+              return text.includes('stop generating')||text.includes('stop streaming')||text.includes('stop-button');
+            });
             const stillSafe=editor.isConnected && send.isConnected &&
-              currentDraft==='3' && !buttons.some(b=>{
-                const text=label(b);
-                return text.includes('stop generating')||text.includes('stop streaming')||text.includes('stop-button');
-              });
+              currentDraft==='3' && !stillStreaming;
             if(!stillSafe) return;
             if(!send.disabled && send.getAttribute('aria-disabled')!=='true'){
               send.click();
