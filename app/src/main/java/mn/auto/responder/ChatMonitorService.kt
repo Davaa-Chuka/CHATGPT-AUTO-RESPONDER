@@ -325,6 +325,14 @@ class ChatMonitorService : Service() {
           editor.dispatchEvent(new Event('change',{bubbles:true}));
           let tries=0;
           const submitWhenReady=()=>{
+            // Abort if the user edits the composer or the page changes while waiting.
+            const currentDraft=(editor.innerText||editor.value||'').trim();
+            const stillSafe=editor.isConnected && send.isConnected &&
+              currentDraft==='3' && !buttons.some(b=>{
+                const text=label(b);
+                return text.includes('stop generating')||text.includes('stop streaming')||text.includes('stop-button');
+              });
+            if(!stillSafe) return;
             if(!send.disabled && send.getAttribute('aria-disabled')!=='true'){
               send.click();
             } else if(++tries<8){
@@ -332,20 +340,20 @@ class ChatMonitorService : Service() {
             }
           };
           setTimeout(submitWhenReady,100);
-          return JSON.stringify({status:'clicked'});
+          return JSON.stringify({status:'queued'});
         })()"""
 
         view.evaluateJavascript(js) { raw ->
             if (!active || currentProfile()?.url != profile.url || !sameChat(profile.url, view.url.orEmpty())) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
-            if (status == "clicked") {
+            if (status == "queued") {
                 states[profile.url] = state.copy(
                     pendingAutoReplyText = "",
                     lastAutoReplyAssistantText = assistantText,
                     autoReplyAttempts = 0
                 )
                 persistStates()
-                notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх товч дарагдлаа. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
+                notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх үйлдлийг аюулгүй нөхцөлөөр хүлээлгэв. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
                 handler.postDelayed({ verifyAutomaticThree(profile, view, state.lastUserCount) }, 1500L)
             } else {
                 val attempts = state.autoReplyAttempts + 1
