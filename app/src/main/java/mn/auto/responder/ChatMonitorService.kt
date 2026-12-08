@@ -88,7 +88,7 @@ class ChatMonitorService : Service() {
                 val url = p.optString("url").trim()
                 val name = p.optString("name").ifBlank { "Чат ${i + 1}" }
                 val valid = ChatUrlPolicy.isValidChatUrl(url)
-                if (!p.optBoolean("archived") && valid && profiles.none { it.url == url }) {
+                if (!p.optBoolean("archived") && valid && profiles.none { ChatUrlPolicy.sameConversation(it.url, url) }) {
                     profiles.add(Profile(name, url))
                 }
             }
