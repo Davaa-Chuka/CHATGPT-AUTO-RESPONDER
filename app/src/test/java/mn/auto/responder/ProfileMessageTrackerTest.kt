@@ -70,6 +70,20 @@ class ProfileMessageTrackerTest {
         assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, r.event)
     }
 
+    @Test fun serviceRestartClearsUnsentAutomaticReplyToPreventStaleReplay() {
+        val saved = ProfileMessageState(
+            lastUserText = "question", lastAssistantText = "answer", lastUserCount = 2,
+            pendingSinceMs = 0L, baselineReady = true, pendingAutoReplyText = "answer",
+            autoReplyAttempts = 2, assistantCandidateText = "partial"
+        )
+        val restored = ProfileMessageTracker.afterServiceRestart(saved)
+        assertTrue(restored.pendingAutoReplyText.isEmpty())
+        assertEquals(0, restored.autoReplyAttempts)
+        assertTrue(restored.assistantCandidateText.isEmpty())
+        assertEquals("answer", restored.lastAssistantText)
+        assertTrue(restored.baselineReady)
+    }
+
     @Test fun oneHourAlertIsPerProfileState() {
         val a = ProfileMessageState("a", "", 1, 1000L, false, true)
         val b = ProfileMessageState("b", "", 1, 2000L, false, true)
