@@ -83,6 +83,7 @@ class MainActivity : Activity() {
                             if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent) else startService(serviceIntent)
                             Toast.makeText(this@MainActivity,"Арын мониторинг эхлүүлэх хүсэлт илгээлээ. Мэдэгдлээр төлөвийг шалгана уу.",Toast.LENGTH_LONG).show()
                         } catch(e:Exception) {
+                            prefs.edit().putBoolean("monitor_enabled", false).apply()
                             Toast.makeText(this@MainActivity,"Мониторинг эхэлсэнгүй: ${e.message}",Toast.LENGTH_LONG).show()
                         }
                     }
