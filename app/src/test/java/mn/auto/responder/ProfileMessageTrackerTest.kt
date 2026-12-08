@@ -45,6 +45,16 @@ class ProfileMessageTrackerTest {
         assertEquals("new answer", second.state.pendingAutoReplyText)
     }
 
+    @Test fun assistantChangeWithoutPendingUserTurnNeverQueuesAutoReply() {
+        val baseline = ProfileMessageState("question", "old answer", 1, baselineReady = true)
+        val first = ProfileMessageTracker.observe(baseline, "question", "rehydrated answer", 1, 6000L)
+        assertEquals(ProfileMessageEvent.NO_CHANGE, first.event)
+        val second = ProfileMessageTracker.observe(first.state, "question", "rehydrated answer", 1, 11000L)
+        assertEquals(ProfileMessageEvent.NO_CHANGE, second.event)
+        assertTrue(second.state.pendingAutoReplyText.isEmpty())
+        assertEquals("rehydrated answer", second.state.lastAssistantText)
+    }
+
     @Test fun changingPartialAssistantTextResetsStabilityCandidate() {
         val baseline = ProfileMessageState("question", "old answer", 1, baselineReady = true)
         val first = ProfileMessageTracker.observe(baseline, "question", "partial", 1, 6000L)
