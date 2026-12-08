@@ -114,7 +114,7 @@ class ChatWebViewActivity : Activity() {
             }
         })
         setContentView(root)
-        if (registeredUrl.startsWith("https://chatgpt.com/c/") || registeredUrl.startsWith("https://chat.openai.com/c/")) {
+        if (ChatUrlPolicy.isValidChatUrl(registeredUrl)) {
             web.loadUrl(registeredUrl)
         } else {
             status.text = "Буруу ChatGPT URL"
@@ -122,13 +122,8 @@ class ChatWebViewActivity : Activity() {
         }
     }
 
-    private fun sameConversation(current: String): Boolean {
-        return try {
-            val expected = android.net.Uri.parse(registeredUrl)
-            val actual = android.net.Uri.parse(current)
-            expected.host == actual.host && expected.path?.trimEnd('/') == actual.path?.trimEnd('/')
-        } catch (_: Exception) { false }
-    }
+    private fun sameConversation(current: String): Boolean =
+        ChatUrlPolicy.sameConversation(registeredUrl, current)
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
