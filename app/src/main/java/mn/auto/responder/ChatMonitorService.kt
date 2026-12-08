@@ -47,7 +47,11 @@ class ChatMonitorService : Service() {
             val url = intent?.getStringExtra("chat_url").orEmpty()
             if (url.isNotBlank()) {
                 profiles.clear()
-                profiles.add(Profile(intent?.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }, url))
+                if (ChatUrlPolicy.isValidChatUrl(url)) {
+                    profiles.add(Profile(intent?.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }, url))
+                } else {
+                    notifyUser("Мониторинг эхэлсэнгүй", "Өгсөн ChatGPT URL зөвшөөрөгдсөн /c/<id> холбоос биш байна. Аюулгүй байдлын үүднээс хариу илгээхгүй.")
+                }
             } else if (profiles.isEmpty()) {
                 loadRegisteredProfiles()
             }
