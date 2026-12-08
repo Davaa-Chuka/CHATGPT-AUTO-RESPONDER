@@ -55,6 +55,19 @@ object ProfileMessageTracker {
             // This protects against sending "3" in response to a still-growing answer
             // if the site's streaming indicator is absent or changes.
             if (assistant == previous.assistantCandidateText) {
+                // Never queue an automatic reply to a changed/rehydrated assistant
+                // message unless a new user message is currently awaiting a reply.
+                if (previous.pendingSinceMs <= 0L) {
+                    return Result(
+                        previous.copy(
+                            lastUserText = user.ifBlank { previous.lastUserText },
+                            lastAssistantText = assistant,
+                            lastUserCount = userCount,
+                            assistantCandidateText = ""
+                        ),
+                        ProfileMessageEvent.NO_CHANGE
+                    )
+                }
                 return Result(
                     previous.copy(
                         lastUserText = user.ifBlank { previous.lastUserText },
