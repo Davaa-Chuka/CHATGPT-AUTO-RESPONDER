@@ -118,6 +118,9 @@ class ChatMonitorService : Service() {
                     assistantCandidateText = o.optString("assistant_candidate")
                 )
             } else ProfileMessageState()
+            // Never replay a queued send after Android kills/restarts the service.
+            // The live chat must be re-observed before a new automatic reply can be queued.
+            states[p.url] = ProfileMessageTracker.afterServiceRestart(states[p.url]!!)
         }
     }
 
