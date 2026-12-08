@@ -27,6 +27,7 @@ class ChatWebViewActivity : Activity() {
     private var lastNoticeKey = ""
     private var pendingUserMessage = ""
     private var pendingSinceMs = 0L
+    private var lastDiagnosticReport = ""
     private var hourlyAlertSent = false
     private val pendingReplyAlert = Runnable {
         if (pendingUserMessage.isNotBlank() && !hourlyAlertSent) {
@@ -74,6 +75,19 @@ class ChatWebViewActivity : Activity() {
         }
         root.addView(web)
         root.addView(Button(this).apply { text = "Чат шалгах"; setOnClickListener { inspectOnce() } })
+        root.addView(Button(this).apply {
+            text = "ОНОШИЛГОО ХУУЛАХ"
+            setOnClickListener {
+                if (lastDiagnosticReport.isBlank()) {
+                    status.append("\\nЭхлээд ЧАТ ШАЛГАХ товчийг дарна уу.")
+                } else {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ChatGPT DOM diagnostics", lastDiagnosticReport))
+                    status.append("\\nБүтэн оношилгоог clipboard-д хууллаа.")
+                    StatusNotifications.show(this@ChatWebViewActivity, "Оношилгоо хууллаа", "Бүтэн DOM тайлан clipboard-д хадгалагдлаа.", 8104)
+                }
+            }
+        })
         root.addView(Button(this).apply {
             text = "МОНИТОРИНГ ЭХЛҮҮЛЭХ / ЗОГСООХ"
             setOnClickListener {
@@ -191,11 +205,12 @@ class ChatWebViewActivity : Activity() {
                 val o = org.json.JSONObject(decodeJs(raw))
                 val counts = o.optJSONObject("counts")?.toString() ?: "тооллого алга"
                 val candidates = o.optJSONArray("candidates")?.toString()?.take(900) ?: "candidate алга"
-                val samples = o.optJSONArray("textSamples")?.toString()?.take(900) ?: "text sample алга"
-                val deep = o.optJSONArray("deepSamples")?.toString()?.take(2400) ?: "deep sample алга"
-                val frames = o.optJSONArray("frames")?.toString()?.take(500) ?: "iframe алга"
+                val samples = o.optJSONArray("textSamples")?.toString()?.take(1400) ?: "text sample алга"
+                val deep = o.optJSONArray("deepSamples")?.toString()?.take(6000) ?: "deep sample алга"
+                val frames = o.optJSONArray("frames")?.toString()?.take(1400) ?: "iframe алга"
                 val extra = o.optJSONObject("extraCounts")?.toString() ?: "нэмэлт тооллого алга"
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM төлөв: ${o.optString("ready")}\nАгуулга ачаалж байна: ${o.optBoolean("loading")}\nSelector: $counts\nНэмэлт: $extra\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText").takeLast(550)}\nBODY: ${o.optString("bodyText").takeLast(550)}\nCANDIDATE: $candidates\nTEXT: $samples\nDEEP TEXT: $deep\nIFRAME: $frames\nОношилгоо: 3 илгээгээгүй."
+                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS\\nНэр: $chatName\\nURL: ${o.optString("url")}\\nDOM: ${o.optString("ready")}\\nLoading: ${o.optBoolean("loading")}\\nSelectors: $counts\\nExtra: $extra\\nEditor: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nMAIN: ${o.optString("mainText")}\\nBODY: ${o.optString("bodyText")}\\nCANDIDATES: $candidates\\nTEXT SAMPLES: $samples\\nDEEP TEXT: $deep\\nIFRAMES: $frames"
+                status.text = "ЧАТ ШАЛГАЛТ\\nНэр: $chatName\\nDOM: ${o.optString("ready")} | Loading: ${o.optBoolean("loading")}\\nSelector: $counts\\nНэмэлт: $extra\\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nDEEP TEXT (эхлээд үүнийг шалгана):\\n$deep\\nIFRAME: $frames\\nTEXT SAMPLE: $samples\\nCANDIDATE: $candidates\\nMAIN: ${o.optString("mainText").takeLast(400)}\\nОношилгоо: 3 илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
