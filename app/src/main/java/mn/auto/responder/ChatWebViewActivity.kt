@@ -189,6 +189,21 @@ class ChatWebViewActivity : Activity() {
               });
             }catch(e){}
           });
+          const ancestorSamples=[];
+          const targets=[...document.querySelectorAll('main p,main [dir="auto"]')].slice(-28);
+          targets.forEach((node,idx)=>{
+            const chain=[];let cur=node;
+            for(let depth=0;cur&&depth<5;depth++,cur=cur.parentElement){
+              const direct=[...cur.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE)
+                .map(n=>n.textContent||'').join(' ').replace(/\\s+/g,' ').trim();
+              chain.push({tag:cur.tagName,role:cur.getAttribute('role')||'',
+                testid:cur.getAttribute('data-testid')||'',author:cur.getAttribute('data-message-author-role')||'',
+                cls:(typeof cur.className==='string'?cur.className:'').slice(0,180),
+                text:norm(cur).slice(0,280),direct:direct.slice(0,160)});
+            }
+            ancestorSamples.push({index:idx,tag:node.tagName,dir:node.getAttribute('dir')||'',
+              text:norm(node).slice(0,280),chain:chain});
+          });
           const mainText=norm(main),bodyText=norm(document.body);
           const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
           const extraCounts={conversationTurn:document.querySelectorAll('[data-testid*="conversation-turn"]').length,
@@ -198,7 +213,7 @@ class ChatWebViewActivity : Activity() {
           return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,counts:counts,extraCounts:extraCounts,
             loading:loading,editor:editors.length>0,editorCount:editors.length,mainText:mainText.slice(-1800),
             bodyText:bodyText.slice(-2200),candidates:unique,textSamples:textSamples,
-            deepSamples:deepSamples.filter(x=>x.visible).slice(-35),frames:frameInfo});
+            deepSamples:deepSamples.filter(x=>x.visible).slice(-35),ancestorSamples:ancestorSamples,frames:frameInfo});
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
@@ -208,9 +223,10 @@ class ChatWebViewActivity : Activity() {
                 val samples = o.optJSONArray("textSamples")?.toString()?.take(1400) ?: "text sample алга"
                 val deep = o.optJSONArray("deepSamples")?.toString()?.take(6000) ?: "deep sample алга"
                 val frames = o.optJSONArray("frames")?.toString()?.take(1400) ?: "iframe алга"
+                val ancestors = o.optJSONArray("ancestorSamples")?.toString()?.take(9000) ?: "ancestor sample алга"
                 val extra = o.optJSONObject("extraCounts")?.toString() ?: "нэмэлт тооллого алга"
-                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS\\nНэр: $chatName\\nURL: ${o.optString("url")}\\nDOM: ${o.optString("ready")}\\nLoading: ${o.optBoolean("loading")}\\nSelectors: $counts\\nExtra: $extra\\nEditor: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nMAIN: ${o.optString("mainText")}\\nBODY: ${o.optString("bodyText")}\\nCANDIDATES: $candidates\\nTEXT SAMPLES: $samples\\nDEEP TEXT: $deep\\nIFRAMES: $frames"
-                status.text = "ЧАТ ШАЛГАЛТ\\nНэр: $chatName\\nDOM: ${o.optString("ready")} | Loading: ${o.optBoolean("loading")}\\nSelector: $counts\\nНэмэлт: $extra\\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nDEEP TEXT (эхлээд үүнийг шалгана):\\n$deep\\nIFRAME: $frames\\nTEXT SAMPLE: $samples\\nCANDIDATE: $candidates\\nMAIN: ${o.optString("mainText").takeLast(400)}\\nОношилгоо: 3 илгээгээгүй."
+                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS\\nНэр: $chatName\\nURL: ${o.optString("url")}\\nDOM: ${o.optString("ready")}\\nLoading: ${o.optBoolean("loading")}\\nSelectors: $counts\\nExtra: $extra\\nEditor: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nMAIN: ${o.optString("mainText")}\\nBODY: ${o.optString("bodyText")}\\nCANDIDATES: $candidates\\nTEXT SAMPLES: $samples\\nDEEP TEXT: $deep\\nANCESTOR SAMPLES: $ancestors\\nIFRAMES: $frames"
+                status.text = "ЧАТ ШАЛГАЛТ\\nНэр: $chatName\\nDOM: ${o.optString("ready")} | Loading: ${o.optBoolean("loading")}\\nSelector: $counts\\nНэмэлт: $extra\\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\\nANCESTOR SAMPLE: $ancestors\\nDEEP TEXT: $deep\\nIFRAME: $frames\\nTEXT SAMPLE: $samples\\nCANDIDATE: $candidates\\nMAIN: ${o.optString("mainText").takeLast(400)}\\nОношилгоо: 3 илгээгээгүй."
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
             } catch (_: Exception) {
                 status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
