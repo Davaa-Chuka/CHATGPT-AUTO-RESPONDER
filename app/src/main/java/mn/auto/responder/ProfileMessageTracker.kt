@@ -46,6 +46,28 @@ object ProfileMessageTracker {
             )
         }
 
+        // The service records the assistant response that triggered its own
+        // automatic "3". When that outgoing user message appears in the DOM,
+        // consume it as our send echo rather than treating it as a fresh user turn.
+        // Otherwise the assistant's acknowledgement could trigger an endless 3 loop.
+        val isAutomaticThreeEcho =
+            previous.lastAutoReplyAssistantText.isNotBlank() &&
+            user == "3" &&
+            userCount > previous.lastUserCount
+        if (isAutomaticThreeEcho) {
+            return Result(
+                previous.copy(
+                    lastUserText = user,
+                    lastUserCount = userCount,
+                    pendingSinceMs = 0L,
+                    oneHourAlerted = false,
+                    lastAutoReplyAssistantText = "",
+                    assistantCandidateText = ""
+                ),
+                ProfileMessageEvent.NO_CHANGE
+            )
+        }
+
         val assistantChanged = assistant.isNotBlank() && assistant != previous.lastAssistantText
         val newUser = user.isNotBlank() &&
             (user != previous.lastUserText || userCount > previous.lastUserCount)
