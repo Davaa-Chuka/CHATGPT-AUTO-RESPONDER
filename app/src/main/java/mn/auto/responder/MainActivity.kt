@@ -83,6 +83,7 @@ class MainActivity : Activity() {
                             if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent) else startService(serviceIntent)
                             Toast.makeText(this@MainActivity,"Арын мониторинг эхлүүлэх хүсэлт илгээлээ. Мэдэгдлээр төлөвийг шалгана уу.",Toast.LENGTH_LONG).show()
                         } catch(e:Exception) {
+                            prefs.edit().putBoolean("monitor_enabled", false).apply()
                             Toast.makeText(this@MainActivity,"Мониторинг эхэлсэнгүй: ${e.message}",Toast.LENGTH_LONG).show()
                         }
                     }
@@ -142,7 +143,7 @@ class MainActivity : Activity() {
     private fun saveProfile() {
         val name=nameInput.text.toString().trim(); val url=urlInput.text.toString().trim()
         if(name.isBlank()){nameInput.error="Чатын нэр оруулна уу";return}
-        if(url.isNotBlank() && !(url.startsWith("https://chatgpt.com/c/")||url.startsWith("https://chat.openai.com/c/"))){urlInput.error="ChatGPT conversation URL оруулна уу";return}
+        if(url.isNotBlank() && !ChatUrlPolicy.isValidChatUrl(url)){urlInput.error="Зөв HTTPS ChatGPT /c/<id> холбоос оруулна уу";return}
         val i=profiles.indexOfFirst { it.optString("name").equals(name,true) }
         val p=JSONObject().put("name",name).put("url",url).put("archived",false)
         if(i>=0) profiles[i]=p else profiles.add(p)

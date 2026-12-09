@@ -26,7 +26,11 @@ class BootReceiver : BroadcastReceiver() {
                 context.startService(serviceIntent)
             }
         } catch (error: Exception) {
-            prefs.edit().putString("boot_restart_error", error.javaClass.simpleName).apply()
+            // Do not leave a false "enabled" state after Android rejects the restart.
+            prefs.edit()
+                .putBoolean("monitor_enabled", false)
+                .putString("boot_restart_error", error.javaClass.simpleName)
+                .apply()
         }
     }
 }

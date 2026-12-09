@@ -30,6 +30,7 @@ class ChatMonitorService : Service() {
     private var pageReady = false
     private var active = false
     private var lastDiagnostic = ""
+    private val loadingRetries = mutableMapOf<String, Int>()
 
     private data class Profile(val name: String, val url: String)
 
@@ -46,7 +47,11 @@ class ChatMonitorService : Service() {
             val url = intent?.getStringExtra("chat_url").orEmpty()
             if (url.isNotBlank()) {
                 profiles.clear()
-                profiles.add(Profile(intent?.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }, url))
+                if (ChatUrlPolicy.isValidChatUrl(url)) {
+                    profiles.add(Profile(intent?.getStringExtra("chat_name").orEmpty().ifBlank { "Бүртгэсэн чат" }, url))
+                } else {
+                    notifyUser("Мониторинг эхэлсэнгүй", "Өгсөн ChatGPT URL зөвшөөрөгдсөн /c/<id> холбоос биш байна. Аюулгүй байдлын үүднээс хариу илгээхгүй.")
+                }
             } else if (profiles.isEmpty()) {
                 loadRegisteredProfiles()
             }
@@ -82,8 +87,8 @@ class ChatMonitorService : Service() {
                 val p = array.getJSONObject(i)
                 val url = p.optString("url").trim()
                 val name = p.optString("name").ifBlank { "Чат ${i + 1}" }
-                val valid = url.startsWith("https://chatgpt.com/c/") || url.startsWith("https://chat.openai.com/c/")
-                if (!p.optBoolean("archived") && valid && profiles.none { it.url == url }) {
+                val valid = ChatUrlPolicy.isValidChatUrl(url)
+                if (!p.optBoolean("archived") && valid && profiles.none { ChatUrlPolicy.sameConversation(it.url, url) }) {
                     profiles.add(Profile(name, url))
                 }
             }
@@ -113,6 +118,9 @@ class ChatMonitorService : Service() {
                     assistantCandidateText = o.optString("assistant_candidate")
                 )
             } else ProfileMessageState()
+            // Never replay a queued send after Android kills/restarts the service.
+            // The live chat must be re-observed before a new automatic reply can be queued.
+            states[p.url] = ProfileMessageTracker.afterServiceRestart(states[p.url]!!)
         }
     }
 
@@ -172,11 +180,8 @@ class ChatMonitorService : Service() {
 
     private fun currentProfile(): Profile? = profiles.getOrNull(index)
 
-    private fun sameChat(expectedUrl: String, actualUrl: String): Boolean = try {
-        val a = android.net.Uri.parse(expectedUrl)
-        val b = android.net.Uri.parse(actualUrl)
-        a.host == b.host && a.path?.trimEnd('/') == b.path?.trimEnd('/')
-    } catch (_: Exception) { false }
+    private fun sameChat(expectedUrl: String, actualUrl: String): Boolean =
+        ChatUrlPolicy.sameConversation(expectedUrl, actualUrl)
 
     private fun visitCurrentProfile() {
         if (!active || profiles.isEmpty()) return
@@ -198,7 +203,10 @@ class ChatMonitorService : Service() {
           const nodes=[...document.querySelectorAll('[data-message-author-role]')];
           const users=nodes.filter(e=>e.getAttribute('data-message-author-role')==='user');
           const assistants=nodes.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
-          const norm=e=>(e?.innerText||e?.textContent||'').trim();
+          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
+          const mainText=norm(document.querySelector('main'));
+          const bodyText=norm(document.body);
+          const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
           const buttons=[...document.querySelectorAll('button')];
           const streaming=buttons.some(b=>{
             const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
@@ -208,6 +216,8 @@ class ChatMonitorService : Service() {
             users:users.length,
             user:users.length?norm(users[users.length-1]):'',
             assistant:assistants.length?norm(assistants[assistants.length-1]):'',
+            loading:loading,
+            mainText:mainText.slice(-900),
             streaming:streaming
           });
         })()"""
@@ -215,10 +225,21 @@ class ChatMonitorService : Service() {
             if (!active || currentProfile()?.url != p.url || !sameChat(p.url, view.url.orEmpty())) return@evaluateJavascript
             try {
                 val o = JSONObject(decode(raw))
-                if (o.optBoolean("streaming")) {
-                    moveToNextProfile()
+                val retryCount = loadingRetries[p.url] ?: 0
+                val loading = o.optBoolean("loading") || (o.optInt("users") == 0 && o.optString("assistant").isBlank())
+                if (loading || o.optBoolean("streaming")) {
+                    if (retryCount < 12) {
+                        loadingRetries[p.url] = retryCount + 1
+                        if (retryCount == 0) notifyUser("Чатын агуулга ачаалж байна", "${p.name}: чатны мессеж хараахан DOM-д ороогүй. 5 секунд тутамд дахин шалгана; автомат 3 илгээхгүй.")
+                        handler.postDelayed({ if (active && currentProfile()?.url == p.url) inspectCurrentProfile() }, 5000L)
+                    } else {
+                        loadingRetries.remove(p.url)
+                        notifyUser("Чатын агуулга илрээгүй", "${p.name}: 60 секунд шалгасан ч мессежийн бүтэц илрээгүй. Профайлыг алгаслаа; автомат 3 илгээхгүй.")
+                        moveToNextProfile()
+                    }
                     return@evaluateJavascript
                 }
+                loadingRetries.remove(p.url)
 
                 val old = states[p.url] ?: ProfileMessageState()
                 val result = ProfileMessageTracker.observe(
@@ -287,40 +308,63 @@ class ChatMonitorService : Service() {
         val js = """(function(){
           const buttons=[...document.querySelectorAll('button')];
           const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
-          const streaming=buttons.some(b=>label(b).includes('stop generating')||label(b).includes('stop streaming')||label(b).includes('stop-button'));
+          const streaming=buttons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
           if(streaming) return JSON.stringify({status:'streaming'});
           const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"]')];
           const editor=editors.find(e=>e.id==='prompt-textarea') ||
             editors.find(e=>e.getAttribute('role')==='textbox') || editors[0];
-          if(!editor) return JSON.stringify({status:'no_editor'});
+          if(!editor || !editor.isConnected) return JSON.stringify({status:'no_editor'});
           const draft=(editor.innerText||editor.value||'').trim();
           if(draft.length>0) return JSON.stringify({status:'draft_present'});
           const send=document.querySelector('button[data-testid="send-button"]') ||
-            buttons.find(b=>/send prompt|send message/i.test(label(b)));
-          if(!send) return JSON.stringify({status:'no_send_button'});
+            [...document.querySelectorAll('button')].find(b=>/send prompt|send message/i.test(label(b)));
+          if(!send || !send.isConnected) return JSON.stringify({status:'no_send_button'});
           if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
+          // No timer: revalidate the current URL, composer and streaming state,
+          // populate the composer, and click in one synchronous JS task.
+          const currentUrl=new URL(location.href);
+          const expectedUrl=new URL(${JSONObject.quote(profile.url)});
+          const effectivePort=u=>u.port || '443';
+          const normalizedPath=u=>u.pathname.replace(/\/+$/,'');
+          if(currentUrl.protocol!=='https:' || expectedUrl.protocol!=='https:' ||
+             currentUrl.username!=='' || currentUrl.password!=='' || currentUrl.hash!=='' ||
+             currentUrl.hostname.toLowerCase()!==expectedUrl.hostname.toLowerCase() ||
+             effectivePort(currentUrl)!==effectivePort(expectedUrl) ||
+             normalizedPath(currentUrl)!==normalizedPath(expectedUrl))
+            return JSON.stringify({status:'conversation_changed'});
           editor.focus();
-          if(editor.isContentEditable){
-            editor.textContent='3';
-          } else {
+          if(editor.isContentEditable){ editor.textContent='3'; }
+          else {
             const proto=Object.getPrototypeOf(editor);
             const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
             if(setter) setter.call(editor,'3'); else editor.value='3';
           }
           editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'3'}));
           editor.dispatchEvent(new Event('change',{bubbles:true}));
-          let tries=0;
-          const submitWhenReady=()=>{
-            if(!send.disabled && send.getAttribute('aria-disabled')!=='true'){
-              send.click();
-            } else if(++tries<8){
-              setTimeout(submitWhenReady,100);
+          const currentDraft=(editor.innerText||editor.value||'').trim();
+          const currentButtons=[...document.querySelectorAll('button')];
+          const nowStreaming=currentButtons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
+          const currentSend=document.querySelector('button[data-testid="send-button"]') ||
+            currentButtons.find(b=>/send prompt|send message/i.test(label(b)));
+          if(!editor.isConnected || currentDraft!=='3' || nowStreaming || !currentSend ||
+             !currentSend.isConnected || currentSend.disabled || currentSend.getAttribute('aria-disabled')==='true'){
+            // The composer was empty before this task, so remove only the text
+            // inserted by this task if the final safety check fails.
+            if(editor.isConnected && currentDraft==='3'){
+              if(editor.isContentEditable) editor.textContent='';
+              else {
+                const proto=Object.getPrototypeOf(editor);
+                const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+                if(setter) setter.call(editor,''); else editor.value='';
+              }
+              editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward',data:null}));
+              editor.dispatchEvent(new Event('change',{bubbles:true}));
             }
-          };
-          setTimeout(submitWhenReady,100);
+            return JSON.stringify({status:'safety_check_failed'});
+          }
+          currentSend.click();
           return JSON.stringify({status:'clicked'});
         })()"""
-
         view.evaluateJavascript(js) { raw ->
             if (!active || currentProfile()?.url != profile.url || !sameChat(profile.url, view.url.orEmpty())) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
