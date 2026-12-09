@@ -70,6 +70,33 @@ class ProfileMessageTrackerTest {
         assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, r.event)
     }
 
+    @Test fun ownAutomaticThreeEchoDoesNotStartAnotherReplyCycle() {
+        val afterAutomaticSend = ProfileMessageState(
+            lastUserText = "question",
+            lastAssistantText = "assistant answer",
+            lastUserCount = 2,
+            baselineReady = true,
+            lastAutoReplyAssistantText = "assistant answer"
+        )
+
+        val echo = ProfileMessageTracker.observe(
+            afterAutomaticSend, "3", "assistant answer", 3, 15000L
+        )
+        assertEquals(ProfileMessageEvent.NO_CHANGE, echo.event)
+        assertEquals("3", echo.state.lastUserText)
+        assertEquals(3, echo.state.lastUserCount)
+        assertEquals(0L, echo.state.pendingSinceMs)
+        assertTrue(echo.state.lastAutoReplyAssistantText.isEmpty())
+
+        // ChatGPT may acknowledge the automatic "3". With no pending user turn,
+        // that acknowledgement must not queue another automatic "3".
+        val acknowledgement = ProfileMessageTracker.observe(
+            echo.state, "3", "acknowledgement", 3, 20000L
+        )
+        assertEquals(ProfileMessageEvent.NO_CHANGE, acknowledgement.event)
+        assertTrue(acknowledgement.state.pendingAutoReplyText.isEmpty())
+    }
+
     @Test fun serviceRestartClearsUnsentAutomaticReplyToPreventStaleReplay() {
         val saved = ProfileMessageState(
             lastUserText = "question", lastAssistantText = "answer", lastUserCount = 2,
