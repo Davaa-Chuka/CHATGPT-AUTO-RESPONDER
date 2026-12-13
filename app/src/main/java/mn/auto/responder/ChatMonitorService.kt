@@ -28,6 +28,10 @@ class ChatMonitorService : Service() {
     private val states = mutableMapOf<String, ProfileMessageState>()
     private var index = 0
     private var pageReady = false
+    private var visitId = 0L
+    private var visitOpen = false
+    private var inspecting = false
+    private var hydrationChecks = 0
     private var active = false
     private var lastDiagnostic = ""
     private val loadingRetries = mutableMapOf<String, Int>()
@@ -66,6 +70,10 @@ class ChatMonitorService : Service() {
 
         getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", true).apply()
         startForeground(9200, ongoingNotification("Чат профайлуудыг ээлжлэн шалгаж байна"))
+        handler.removeCallbacksAndMessages(null)
+        visitId++
+        visitOpen = false
+        inspecting = false
         active = true
         index = 0
         restoreStates()
@@ -161,17 +169,11 @@ class ChatMonitorService : Service() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     val p = currentProfile() ?: return
-                    pageReady = sameChat(p.url, url)
-                    if (pageReady) {
-                        inspectCurrentProfile()
-                    } else {
-                        val key = p.url + "->" + url
-                        if (key != lastDiagnostic) {
-                            lastDiagnostic = key
-                            notifyUser("Чат нэвтрэлт баталгаажаагүй", "${p.name}: бүртгэсэн чат нээгдсэнгүй. Нэвтрэлт болон URL-ийг шалгана уу.")
-                        }
-                        moveToNextProfile()
-                    }
+                    // Ignore late callbacks; a bounded watchdog handles redirects and failed loads.
+                    if (!active || !visitOpen || inspecting || !sameChat(p.url, url) ||
+                        !sameChat(p.url, view.url.orEmpty())) return
+                    pageReady = true
+                    inspectCurrentProfile()
                 }
             }
         }
@@ -187,6 +189,12 @@ class ChatMonitorService : Service() {
         if (!active || profiles.isEmpty()) return
         if (index !in profiles.indices) index = 0
         val p = currentProfile() ?: return
+        visitId++
+        visitOpen = true
+        inspecting = false
+        hydrationChecks = 0
+        handler.removeCallbacks(visitTimeout)
+        handler.postDelayed(visitTimeout, 25000L)
         val currentUrl = web?.url.orEmpty()
         if (pageReady && sameChat(p.url, currentUrl)) {
             inspectCurrentProfile()
@@ -199,6 +207,9 @@ class ChatMonitorService : Service() {
     private fun inspectCurrentProfile() {
         val p = currentProfile() ?: return
         val view = web ?: return
+        if (!active || !visitOpen || inspecting || !sameChat(p.url, view.url.orEmpty())) return
+        inspecting = true
+        val ticket = visitId
         val js = """(function(){
           const nodes=[...document.querySelectorAll('[data-message-author-role]')];
           const users=nodes.filter(e=>e.getAttribute('data-message-author-role')==='user');
@@ -223,15 +234,30 @@ class ChatMonitorService : Service() {
           });
         })()"""
         view.evaluateJavascript(js) { raw ->
-            if (!active || currentProfile()?.url != p.url || !sameChat(p.url, view.url.orEmpty())) return@evaluateJavascript
+            if (!validVisit(ticket, p, view)) return@evaluateJavascript
             try {
                 val o = JSONObject(decode(raw))
                 val retryCount = loadingRetries[p.url] ?: 0
-                val loading = o.optBoolean("loading") || (o.optInt("users") == 0 && o.optString("assistant").isBlank())
-                if (loading || o.optBoolean("streaming")) {
+                val loading = o.optBoolean("loading") || o.optInt("users") == 0
+                if (loading && hydrationChecks < 2) {
+                    hydrationChecks++
+                    handler.postDelayed({
+                        if (validVisit(ticket, p, view)) {
+                            inspecting = false
+                            inspectCurrentProfile()
+                        }
+                    }, 1500L)
+                    return@evaluateJavascript
+                }
+                if (o.optBoolean("streaming")) {
+                    // Do not block other profiles or report normal generation as a DOM failure.
+                    moveToNextProfile()
+                    return@evaluateJavascript
+                }
+                if (loading) {
                     if (retryCount < 12) {
                         loadingRetries[p.url] = retryCount + 1
-                        if (retryCount == 0) notifyUser("Чатын агуулга ачаалж байна", "${p.name}: чатны мессеж хараахан DOM-д ороогүй. 5 секунд тутамд дахин шалгана; автомат 3 илгээхгүй.")
+                        if (retryCount == 0) notifyUser("Чатын агуулга ачаалж байна", "${p.name}: чатны мессеж хараахан DOM-д ороогүй. Дараагийн тойрогт дахин шалгана; автомат 3 илгээхгүй.")
                         // Yield to other registered chats rather than blocking the whole queue.
                         moveToNextProfile()
                     } else {
@@ -278,6 +304,8 @@ class ChatMonitorService : Service() {
     }
 
     private fun attemptAutomaticThree(profile: Profile, view: WebView) {
+        val ticket = visitId
+        if (!validVisit(ticket, profile, view)) return
         val state = states[profile.url] ?: run { moveToNextProfile(); return }
         val assistantText = state.pendingAutoReplyText
         if (assistantText.isBlank()) {
@@ -374,8 +402,12 @@ class ChatMonitorService : Service() {
           currentSend.click();
           return JSON.stringify({status:'clicked'});
         })()"""
+        // Persist a send reservation before calling JS. If the result is lost,
+        // never replay the same click just because the WebView timed out.
+        states[profile.url] = state.copy(pendingAutoReplyText = "", lastAutoReplyAssistantText = assistantText)
+        persistStates()
         view.evaluateJavascript(js) { raw ->
-            if (!active || currentProfile()?.url != profile.url || !sameChat(profile.url, view.url.orEmpty())) return@evaluateJavascript
+            if (!validVisit(ticket, profile, view)) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
             if (status == "clicked") {
                 states[profile.url] = state.copy(
@@ -385,7 +417,12 @@ class ChatMonitorService : Service() {
                 )
                 persistStates()
                 notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх товч дарагдлаа. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
-                handler.postDelayed({ verifyAutomaticThree(profile, view, state.lastUserCount) }, 1500L)
+                handler.postDelayed({
+                    if (validVisit(ticket, profile, view)) verifyAutomaticThree(profile, view, state.lastUserCount)
+                }, 1500L)
+            } else if (status == "unknown" || status.isBlank()) {
+                notifyUser("3 илгээлт баталгаажаагүй", "${profile.name}: үйлдлийн үр дүн тодорхойгүй. Давхар илгээхгүй.")
+                moveToNextProfile()
             } else {
                 val attempts = state.autoReplyAttempts + 1
                 if (attempts >= 3) {
@@ -402,16 +439,15 @@ class ChatMonitorService : Service() {
     }
 
     private fun verifyAutomaticThree(profile: Profile, view: WebView, previousUserCount: Int) {
-        if (!active || !sameChat(profile.url, view.url.orEmpty())) {
-            moveToNextProfile()
-            return
-        }
+        val ticket = visitId
+        if (!validVisit(ticket, profile, view)) return
         val js = """(function(){
           const users=[...document.querySelectorAll('[data-message-author-role="user"]')];
           const last=users.length?users[users.length-1]:null;
           return JSON.stringify({count:users.length,text:(last?.innerText||last?.textContent||'').trim()});
         })()"""
         view.evaluateJavascript(js) { raw ->
+            if (!validVisit(ticket, profile, view)) return@evaluateJavascript
             val result = try { JSONObject(decode(raw)) } catch (_: Exception) { JSONObject() }
             val latest = result.optString("text").trim()
             val currentUserCount = result.optInt("count")
@@ -424,11 +460,28 @@ class ChatMonitorService : Service() {
         }
     }
 
+    private fun validVisit(ticket: Long, profile: Profile, view: WebView): Boolean =
+        active && visitOpen && ticket == visitId && web === view &&
+            currentProfile()?.url == profile.url && sameChat(profile.url, view.url.orEmpty())
+
+    private val visitTimeout = Runnable {
+        if (active && visitOpen) {
+            val p = currentProfile()
+            notifyUser("Чат шалгах хугацаа хэтэрлээ", "${p?.name.orEmpty()}: дараагийн чат руу шилжлээ. Илгээлт баталгаагүй бол давтаж илгээхгүй.")
+            pageReady = false
+            moveToNextProfile()
+        }
+    }
+
     private fun moveToNextProfile() {
-        if (!active) return
+        if (!active || !visitOpen) return
+        visitOpen = false
+        inspecting = false
+        visitId++
+        handler.removeCallbacks(visitTimeout)
         index = if (profiles.isEmpty()) 0 else (index + 1) % profiles.size
         handler.removeCallbacks(nextVisit)
-        handler.postDelayed(nextVisit, 5000L)
+        handler.postDelayed(nextVisit, 2000L)
     }
 
     private val nextVisit = Runnable { visitCurrentProfile() }
