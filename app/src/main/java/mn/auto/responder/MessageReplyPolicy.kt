@@ -5,7 +5,7 @@ package mn.auto.responder
  * APK downloads and messages requiring a real person/device action are skipped.
  */
 object MessageReplyPolicy {
-    private val urlRegex = Regex("""https?://[^\s<>()"']+""", RegexOption.IGNORE_CASE)
+    private val urlRegex = Regex("""(?:https?://|sandbox:/)[^\s<>()"']+""", RegexOption.IGNORE_CASE)
     private val apkFileRegex = Regex(""".*\.apk(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
     private val apkDownloadPathRegex = Regex(
         """.*(?:apk[-_/]?download|download[-_/]?apk|/apk/).*""",
@@ -79,6 +79,9 @@ object MessageReplyPolicy {
             }
         }
 
+        // APK attachments can appear as a filename or a sandbox link, not only HTTPS.
+        if (Regex("""(?i)\b[^\s/<>]+\.apk\b""").containsMatchIn(message) &&
+            apkDownloadLabelRegex.containsMatchIn(message)) return false
         if (urlRegex.containsMatchIn(message) && apkDownloadLabelRegex.containsMatchIn(message)) {
             return false
         }

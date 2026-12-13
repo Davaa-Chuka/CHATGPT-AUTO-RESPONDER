@@ -44,4 +44,13 @@ class MessageReplyPolicyTest {
     @Test fun ordinaryUrlDoesNotBlockReply() {
         assertTrue(MessageReplyPolicy.shouldSendAutomaticThree("Энэ холбоосыг үзээрэй: https://example.com/help"))
     }
+
+    @Test fun sandboxApkAttachmentStopsAutomaticThree() {
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Бэлэн файл: sandbox:/mnt/data/app-release.apk"))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("sandbox:/mnt/data/app.apk?token=test"))
+    }
+
+    @Test fun nonApkSandboxFileDoesNotStopReply() {
+        assertTrue(MessageReplyPolicy.shouldSendAutomaticThree("Тайлан: sandbox:/mnt/data/report.txt"))
+    }
 }

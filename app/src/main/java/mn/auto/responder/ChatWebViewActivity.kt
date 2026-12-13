@@ -145,7 +145,8 @@ class ChatWebViewActivity : Activity() {
             return
         }
         val js = """(function(){
-          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
+          ${ChatDomScript.helpers}
+          const detected=readTurns();
           const selectors=['[data-message-author-role]','[data-message-id]','[data-testid*="message"]','[data-testid*="conversation"]','[role="article"]','article','main'];
           const counts={}; selectors.forEach(sel=>{try{counts[sel]=document.querySelectorAll(sel).length}catch(e){counts[sel]=-1}});
           const main=document.querySelector('main');
@@ -202,7 +203,9 @@ class ChatWebViewActivity : Activity() {
           });
           const mainText=norm(main),bodyText=norm(document.body);
           const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
-          const extraCounts={conversationTurn:document.querySelectorAll('[data-testid*="conversation-turn"]').length,
+          const extraCounts={detectedUsers:detected.users.length,detectedAssistants:detected.assistants.length,
+            detectorSource:detected.source,lastRole:detected.lastRole,
+            conversationTurn:document.querySelectorAll('[data-testid*="conversation-turn"]').length,
             messageClass:document.querySelectorAll('[class*="message"],[class*="markdown"]').length,
             paragraphs:document.querySelectorAll('main p').length,dirAuto:document.querySelectorAll('main [dir="auto"]').length,
             shadowHosts:shadowHosts.length,iframes:frameInfo.length};

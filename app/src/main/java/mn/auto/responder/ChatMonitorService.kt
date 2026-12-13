@@ -273,7 +273,7 @@ class ChatMonitorService : Service() {
                     }, 1500L)
                     return@evaluateJavascript
                 }
-                if (o.optBoolean("streaming") || (!loading && o.optString("lastRole") == "user")) {
+                if (!loading && (o.optBoolean("streaming") || o.optString("lastRole") == "user")) {
                     val previous = states[p.url] ?: ProfileMessageState()
                     val result = ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), System.currentTimeMillis())
                     states[p.url] = result.state
@@ -472,7 +472,7 @@ class ChatMonitorService : Service() {
         }
     }
 
-    private fun verifyAutomaticThree(profile: Profile, view: WebView, previousUserCount: Int) {
+    private fun verifyAutomaticThree(profile: Profile, view: WebView, previousUserCount: Int, check: Int = 1) {
         val ticket = visitId
         if (!validVisit(ticket, profile, view)) return
         val js = """(function(){
@@ -486,7 +486,17 @@ class ChatMonitorService : Service() {
             val latest = result.optString("text").trim()
             val currentUserCount = result.optInt("count")
             if (latest == "3" && currentUserCount == previousUserCount + 1) {
+                val state = states[profile.url] ?: ProfileMessageState()
+                val echo = ProfileMessageTracker.observeStreaming(state, latest, currentUserCount, System.currentTimeMillis())
+                states[profile.url] = echo.state
+                persistStates()
                 notifyUser("Автомат 3 баталгаажлаа", "${profile.name}: хэрэглэгчийн 3 мессеж чатанд бүртгэгдлээ.")
+            } else if (check < 3 && currentUserCount <= previousUserCount) {
+                // Read only: a slow DOM update is not a reason to click Send again.
+                handler.postDelayed({
+                    if (validVisit(ticket, profile, view)) verifyAutomaticThree(profile, view, previousUserCount, check + 1)
+                }, 1200L)
+                return@evaluateJavascript
             } else {
                 notifyUser("3 илгээлт баталгаажаагүй", "${profile.name}: товч дарагдсан ч 3 мессеж чатанд бүртгэгдсэнийг баталж чадсангүй. Давхар илгээхгүй.")
             }
@@ -558,7 +568,9 @@ class ChatMonitorService : Service() {
     }
 
     private fun notifyUser(title: String, message: String) {
-        StatusNotifications.show(this, title, message, 9300 + (title.hashCode() and 0x3ff))
+        // Preserve separate notifications for different chats and event types.
+        val profileKey = currentProfile()?.url.orEmpty()
+        StatusNotifications.show(this, title, message, 9300 + ((title + "|" + profileKey).hashCode() and 0x3ffff))
     }
 
     override fun onDestroy() {
