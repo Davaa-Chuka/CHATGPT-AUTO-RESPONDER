@@ -14,7 +14,9 @@ data class ProfileMessageState(
     val pendingAutoReplyText: String = "",
     val lastAutoReplyAssistantText: String = "",
     val autoReplyAttempts: Int = 0,
-    val assistantCandidateText: String = ""
+    val assistantCandidateText: String = "",
+    val lastAssistantCount: Int = -1,
+    val assistantCandidateCount: Int = -1
 )
 
 enum class ProfileMessageEvent { BASELINE, NEW_USER_MESSAGE, ASSISTANT_REPLY, NO_CHANGE }
@@ -28,14 +30,16 @@ object ProfileMessageTracker {
         userText: String,
         assistantText: String,
         userCount: Int,
-        nowMs: Long
+        nowMs: Long,
+        assistantCount: Int = -1
     ): Result {
         val user = userText.trim()
         val assistant = assistantText.trim()
 
         // A truncated or temporarily empty DOM is not a new conversation turn.
         if (userCount <= 0 || user.isBlank() ||
-            (previous.baselineReady && userCount < previous.lastUserCount)) {
+            (previous.baselineReady && userCount < previous.lastUserCount) ||
+            (assistantCount >= 0 && previous.lastAssistantCount >= 0 && assistantCount < previous.lastAssistantCount)) {
             return Result(previous.copy(assistantCandidateText = "", pendingAutoReplyText = "", autoReplyAttempts = 0),
                 ProfileMessageEvent.NO_CHANGE)
         }
@@ -45,6 +49,7 @@ object ProfileMessageTracker {
                 previous.copy(
                     lastUserText = user,
                     lastAssistantText = assistant,
+                    lastAssistantCount = assistantCount,
                     lastUserCount = userCount,
                     baselineReady = true,
                     assistantCandidateText = ""
@@ -52,6 +57,11 @@ object ProfileMessageTracker {
                 ProfileMessageEvent.BASELINE
             )
         }
+
+        val newAssistantTurn = assistantCount >= 0 && previous.lastAssistantCount >= 0 &&
+            assistantCount > previous.lastAssistantCount
+        val assistantChanged = assistant.isNotBlank() &&
+            (assistant != previous.lastAssistantText || newAssistantTurn)
 
         // A confirmed new automatic 3 is a new work cycle, not a duplicate of
         // the previous assistant response. Do not queue a send for the echo itself.
@@ -69,13 +79,13 @@ object ProfileMessageTracker {
                     pendingAutoReplyText = "",
                     autoReplyAttempts = 0,
                     lastAutoReplyAssistantText = "",
-                    assistantCandidateText = if (assistant.isNotBlank() && assistant != previous.lastAssistantText) assistant else ""
+                    assistantCandidateText = if (assistantChanged) assistant else "",
+                    assistantCandidateCount = if (assistantChanged) assistantCount else -1
                 ),
                 ProfileMessageEvent.NEW_USER_MESSAGE
             )
         }
 
-        val assistantChanged = assistant.isNotBlank() && assistant != previous.lastAssistantText
         val newUser = user.isNotBlank() &&
             (user != previous.lastUserText || userCount > previous.lastUserCount)
 
@@ -83,7 +93,8 @@ object ProfileMessageTracker {
             // Require the exact same completed assistant text on two separate polls.
             // This protects against sending "3" in response to a still-growing answer
             // if the site's streaming indicator is absent or changes.
-            if (!newUser && assistant == previous.assistantCandidateText) {
+            if (!newUser && assistant == previous.assistantCandidateText &&
+                assistantCount == previous.assistantCandidateCount) {
                 // Never queue an automatic reply to a changed/rehydrated assistant
                 // message unless a new user message is currently awaiting a reply.
                 if (previous.pendingSinceMs <= 0L) {
@@ -91,6 +102,7 @@ object ProfileMessageTracker {
                         previous.copy(
                             lastUserText = user.ifBlank { previous.lastUserText },
                             lastAssistantText = assistant,
+                            lastAssistantCount = if (assistantCount >= 0) assistantCount else previous.lastAssistantCount,
                             lastUserCount = userCount,
                             assistantCandidateText = ""
                         ),
@@ -101,6 +113,7 @@ object ProfileMessageTracker {
                     previous.copy(
                         lastUserText = user.ifBlank { previous.lastUserText },
                         lastAssistantText = assistant,
+                        lastAssistantCount = if (assistantCount >= 0) assistantCount else previous.lastAssistantCount,
                         lastUserCount = userCount,
                         pendingSinceMs = 0L,
                         oneHourAlerted = false,
@@ -121,7 +134,8 @@ object ProfileMessageTracker {
                     pendingAutoReplyText = "",
                     autoReplyAttempts = 0,
                     lastAutoReplyAssistantText = if (newUser) "" else previous.lastAutoReplyAssistantText,
-                    assistantCandidateText = assistant
+                    assistantCandidateText = assistant,
+                    assistantCandidateCount = assistantCount
                 ),
                 if (newUser) ProfileMessageEvent.NEW_USER_MESSAGE else ProfileMessageEvent.NO_CHANGE
             )
@@ -146,6 +160,7 @@ object ProfileMessageTracker {
         return Result(
             previous.copy(
                 lastUserCount = userCount,
+                lastAssistantCount = if (assistantCount >= 0 && previous.lastAssistantCount < 0) assistantCount else previous.lastAssistantCount,
                 assistantCandidateText = if (assistant == previous.lastAssistantText) "" else previous.assistantCandidateText
             ),
             ProfileMessageEvent.NO_CHANGE
@@ -164,7 +179,7 @@ object ProfileMessageTracker {
                 baselineReady = true, pendingSinceMs = nowMs, assistantCandidateText = ""),
                 ProfileMessageEvent.NEW_USER_MESSAGE)
         }
-        val result = observe(previous, userText, previous.lastAssistantText, userCount, nowMs)
+        val result = observe(previous, userText, previous.lastAssistantText, userCount, nowMs, previous.lastAssistantCount)
         return result.copy(state = result.state.copy(assistantCandidateText = "", pendingAutoReplyText = "", autoReplyAttempts = 0))
     }
 

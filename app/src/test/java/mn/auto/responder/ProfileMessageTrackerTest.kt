@@ -184,4 +184,31 @@ class ProfileMessageTrackerTest {
         assertTrue(next.state.pendingAutoReplyText.isEmpty())
         assertEquals(2000L, next.state.pendingSinceMs)
     }
+
+    @Test fun identicalNewAssistantTextIsDetectedByIncreasedTurnCount() {
+        val baseline = ProfileMessageTracker.observe(ProfileMessageState(), "3", "done", 1, 1000L, 1).state
+        val pending = ProfileMessageTracker.observeStreaming(baseline, "3", 2, 2000L).state
+        val first = ProfileMessageTracker.observe(pending, "3", "done", 2, 3000L, 2)
+        assertTrue(first.state.pendingAutoReplyText.isEmpty())
+        val second = ProfileMessageTracker.observe(first.state, "3", "done", 2, 4000L, 2)
+        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, second.event)
+        assertEquals(2, second.state.lastAssistantCount)
+        assertEquals("done", second.state.pendingAutoReplyText)
+    }
+
+    @Test fun truncatedAssistantCountDoesNotQueueReply() {
+        val pending = ProfileMessageState("3", "done", 4, 1000L, baselineReady = true, lastAssistantCount = 3)
+        val r = ProfileMessageTracker.observe(pending, "3", "old answer", 4, 2000L, 2)
+        assertTrue(r.state.pendingAutoReplyText.isEmpty())
+        assertEquals(3, r.state.lastAssistantCount)
+    }
+
+    @Test fun changingAssistantCountRequiresAnotherStableObservation() {
+        val pending = ProfileMessageState("3", "old", 4, 1000L, baselineReady = true, lastAssistantCount = 2)
+        val first = ProfileMessageTracker.observe(pending, "3", "done", 4, 2000L, 3)
+        val second = ProfileMessageTracker.observe(first.state, "3", "done", 4, 3000L, 4)
+        assertTrue(second.state.pendingAutoReplyText.isEmpty())
+        val third = ProfileMessageTracker.observe(second.state, "3", "done", 4, 4000L, 4)
+        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, third.event)
+    }
 }

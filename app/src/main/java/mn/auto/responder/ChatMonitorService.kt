@@ -128,7 +128,9 @@ class ChatMonitorService : Service() {
                     pendingAutoReplyText = o.optString("pending_auto_reply"),
                     lastAutoReplyAssistantText = o.optString("last_auto_reply"),
                     autoReplyAttempts = o.optInt("auto_reply_attempts"),
-                    assistantCandidateText = o.optString("assistant_candidate")
+                    assistantCandidateText = o.optString("assistant_candidate"),
+                    lastAssistantCount = o.optInt("assistant_count", -1),
+                    assistantCandidateCount = o.optInt("assistant_candidate_count", -1)
                 )
             } else ProfileMessageState()
             // Never replay a queued send after Android kills/restarts the service.
@@ -152,7 +154,9 @@ class ChatMonitorService : Service() {
                 .put("pending_auto_reply", s.pendingAutoReplyText)
                 .put("last_auto_reply", s.lastAutoReplyAssistantText)
                 .put("auto_reply_attempts", s.autoReplyAttempts)
-                .put("assistant_candidate", s.assistantCandidateText))
+                .put("assistant_candidate", s.assistantCandidateText)
+                .put("assistant_count", s.lastAssistantCount)
+                .put("assistant_candidate_count", s.assistantCandidateCount))
         }
         val editor = pref.edit().putString("profile_states", all.toString())
         return if (durable) editor.commit() else { editor.apply(); true }
@@ -249,6 +253,7 @@ class ChatMonitorService : Service() {
           });
           return JSON.stringify({
             users:users.length,
+            assistants:assistants.length,
             user:users.length?norm(users[users.length-1]):'',
             assistant:messageText(assistants[assistants.length-1]),
             lastRole:lastRole,
@@ -309,7 +314,8 @@ class ChatMonitorService : Service() {
                     o.optString("user"),
                     o.optString("assistant"),
                     o.optInt("users"),
-                    System.currentTimeMillis()
+                    System.currentTimeMillis(),
+                    o.optInt("assistants", -1)
                 )
                 states[p.url] = result.state
                 recordProfileStatus(p.url, when {
@@ -396,7 +402,8 @@ class ChatMonitorService : Service() {
           const latestText=messageText(turns.assistants[turns.assistants.length-1]);
           const lastUser=norm(turns.users[turns.users.length-1]);
           if(turns.lastRole!=='assistant' || latestText!==${JSONObject.quote(assistantText)} ||
-             lastUser!==${JSONObject.quote(state.lastUserText)} || turns.users.length!==${state.lastUserCount})
+             lastUser!==${JSONObject.quote(state.lastUserText)} || turns.users.length!==${state.lastUserCount} ||
+             (${state.lastAssistantCount}>=0 && turns.assistants.length!==${state.lastAssistantCount}))
             return JSON.stringify({status:'response_changed'});
           // No timer: revalidate the current URL, composer and streaming state,
           // populate the composer, and click in one synchronous JS task.
@@ -428,6 +435,7 @@ class ChatMonitorService : Service() {
           const finalTurns=readTurns();
           const sameFinalResponse=finalTurns.lastRole==='assistant' &&
             finalTurns.users.length===${state.lastUserCount} &&
+            (${state.lastAssistantCount}<0 || finalTurns.assistants.length===${state.lastAssistantCount}) &&
             norm(finalTurns.users[finalTurns.users.length-1])===${JSONObject.quote(state.lastUserText)} &&
             messageText(finalTurns.assistants[finalTurns.assistants.length-1])===${JSONObject.quote(assistantText)};
           if(location.href!==currentUrl.href || !sameFinalResponse ||

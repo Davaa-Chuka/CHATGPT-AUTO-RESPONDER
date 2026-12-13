@@ -14,6 +14,7 @@ function fixture(options={}) {
   const visible = {isConnected:true,getClientRects:()=>[{}],closest:()=>null};
   const role = (r,text)=>({...visible,innerText:text,getAttribute:k=>k==='data-message-author-role'?r:null,contains:()=>false,querySelectorAll:()=>[]});
   const turns=[role('user','3'),role('assistant',options.answer??'done')];
+  if(options.extraAssistant) turns.unshift(role('assistant','older answer'));
   if(options.newTurn) turns.push(role('user','another'));
   let clicks=0;
   const location={href:options.wrongChat?'https://chatgpt.com/c/other':url};
@@ -32,6 +33,7 @@ function fixture(options={}) {
     'JSONObject.quote(assistantText)':JSON.stringify('done'),
     'JSONObject.quote(state.lastUserText)':JSON.stringify('3'),
     'state.lastUserCount':'1',
+    'state.lastAssistantCount':'1',
     'JSONObject.quote(profile.url)':JSON.stringify(url)
   };
   for(const [key,value] of Object.entries(bindings)) {
@@ -56,3 +58,5 @@ test('disabled or missing send rolls back inserted text',()=>{
 });
 test('navigation during input never clicks',()=>assert.deepEqual(fixture({navigateOnInput:true}),{status:'safety_check_failed',clicks:0,draft:''}));
 test('textarea draft uses value rather than stale innerText',()=>assert.equal(fixture({staleText:'stale'}).clicks,1));
+
+test('different assistant count invalidates send decision',()=>assert.deepEqual(fixture({extraAssistant:true}),{status:'response_changed',clicks:0,draft:''}));
