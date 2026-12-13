@@ -260,13 +260,31 @@ class ChatMonitorService : Service() {
             source:source,
             loading:loading,
             mainText:mainText.slice(-900),
-            streaming:streaming
+            streaming:streaming,
+            alerts:[...document.querySelectorAll('[role="alert"],[data-testid="error-message"]')]
+              .filter(visible).map(norm).join(' ').slice(0,3000)
           });
         })()"""
         view.evaluateJavascript(js) { raw ->
             if (!validVisit(ticket, p, view)) return@evaluateJavascript
             try {
                 val o = JSONObject(decode(raw))
+                if (MessageReplyPolicy.hasBlockingNotice(o.optString("alerts"))) {
+                    val previous = states[p.url] ?: ProfileMessageState()
+                    states[p.url] = previous.copy(pendingSinceMs = 0L, pendingAutoReplyText = "",
+                        assistantCandidateText = "", assistantCandidateCount = -1, autoReplyAttempts = 0)
+                    persistStates()
+                    val reports = getSharedPreferences("monitor_status", MODE_PRIVATE)
+                    val saved = try { JSONObject(reports.getString("reports", "{}") ?: "{}") }
+                        catch (_: Exception) { JSONObject() }
+                    val lastStatus = saved.optJSONObject(p.url)?.optString("status").orEmpty()
+                    val title = "Үйлчилгээний хязгаар эсвэл зөвшөөрөл шаардлагатай"
+                    if (lastStatus != title) {
+                        notifyUser(title, "${p.name}: үйлчилгээний анхааруулга илэрсэн тул автомат 3 илгээхгүй.")
+                    }
+                    moveToNextProfile()
+                    return@evaluateJavascript
+                }
                 val retryCount = loadingRetries[p.url] ?: 0
                 val loading = o.optBoolean("loading") || o.optInt("users") == 0
                 if (loading && hydrationChecks < 2) {
@@ -376,7 +394,7 @@ class ChatMonitorService : Service() {
         if (!MessageReplyPolicy.shouldSendAutomaticThree(assistantText)) {
             states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
             persistStates()
-            notifyUser("Автомат 3 алгаслаа", "${profile.name}: APK татах эсвэл хүний оролцоо шаардсан хариу тул 3 илгээгээгүй.")
+            notifyUser("Автомат 3 алгаслаа", "${profile.name}: APK, хүний оролцоо эсвэл үйлчилгээний хязгаар илэрсэн тул 3 илгээгээгүй.")
             moveToNextProfile()
             return
         }

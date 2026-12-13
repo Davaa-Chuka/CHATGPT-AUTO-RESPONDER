@@ -53,4 +53,27 @@ class MessageReplyPolicyTest {
     @Test fun nonApkSandboxFileDoesNotStopReply() {
         assertTrue(MessageReplyPolicy.shouldSendAutomaticThree("Тайлан: sandbox:/mnt/data/report.txt"))
     }
+
+    @Test fun quotaAndBudgetBlockersStopAutomaticThree() {
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("You've reached your limit. Try again later."))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Rate limit exceeded"))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("GitHub billing limit reached"))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Хэрэглээний хязгаарт хүрсэн байна."))
+    }
+
+    @Test fun authenticationAndApprovalBlockersStopAutomaticThree() {
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Sign in to continue"))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Please approve the change"))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("Таны зөвшөөрөл шаардлагатай."))
+    }
+
+    @Test fun ordinaryBudgetDiscussionDoesNotStopReply() {
+        assertTrue(MessageReplyPolicy.shouldSendAutomaticThree("The build succeeded. Budget limit is configured."))
+        assertFalse(MessageReplyPolicy.hasBlockingNotice("Limit checks passed."))
+    }
+
+    @Test fun blockingNoticeNormalizesCurlyApostropheAndWhitespace() {
+        assertTrue(MessageReplyPolicy.hasBlockingNotice("You’ve reached   your limit"))
+        assertFalse(MessageReplyPolicy.hasBlockingNotice("Build complete"))
+    }
 }

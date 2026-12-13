@@ -67,8 +67,32 @@ object MessageReplyPolicy {
         "sign in to the webview"
     )
 
+    // Stop on concrete access, budget, quota or approval blockers. Do not
+    // treat ordinary mentions of limits or a successful build as blockers.
+    private val blockerPhrases = listOf(
+        "usage limit reached", "you've reached your limit", "you have reached your limit",
+        "you've hit your limit", "you have hit your limit", "message limit reached",
+        "rate limit exceeded", "quota exceeded", "insufficient quota", "too many requests",
+        "budget exceeded", "spending limit reached", "billing limit reached",
+        "payment required", "account is suspended", "access denied",
+        "sign in to continue", "log in to continue", "authentication required",
+        "human verification required", "approval required", "please approve",
+        "please confirm before proceeding", "please reconnect",
+        "хэрэглээний хязгаарт хүрсэн", "хэрэглээний хязгаар дууссан",
+        "лимит хэтэрсэн", "лимит дууссан", "төсвийн хязгаарт хүрсэн",
+        "төлбөрийн хязгаарт хүрсэн", "нэмэлт төлбөр шаардлагатай",
+        "дахин нэвтрэх шаардлагатай", "таны зөвшөөрөл шаардлагатай",
+        "зөвшөөрөл өгөх шаардлагатай", "таны баталгаажуулалт шаардлагатай",
+        "гараар баталгаажуулна уу"
+    )
+
+    fun hasBlockingNotice(message: String): Boolean {
+        val normalized = message.lowercase().replace('’', '\'').replace(Regex("""\s+"""), " ")
+        return blockerPhrases.any { normalized.contains(it) }
+    }
+
     fun shouldSendAutomaticThree(message: String): Boolean {
-        if (message.isBlank()) return false
+        if (message.isBlank() || hasBlockingNotice(message)) return false
 
         val urls = urlRegex.findAll(message)
         for (match in urls) {
