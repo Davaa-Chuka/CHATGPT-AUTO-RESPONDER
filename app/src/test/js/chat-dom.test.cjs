@@ -22,6 +22,8 @@ function node(attrs, text, opts = {}) {
 }
 function matches(e, selector) {
   return selector.split(',').some(s => {
+    if (s === '[class~="group/user-message"]') return (e.getAttribute('class') || '').split(/\s+/).includes('group/user-message');
+    if (s === '[data-chatgpt-assistant-response][data-final-response]') return e.getAttribute('data-chatgpt-assistant-response') !== null && e.getAttribute('data-final-response') !== null;
     const match = s.match(/^\[([^=]+)="([^"]+)"\]$/);
     if (!match) throw Error('Unexpected selector ' + s);
     return e.getAttribute(match[1]) === match[2];
@@ -78,4 +80,14 @@ test('partial primary selector does not hide complete fallback',()=>{
 test('conflicting complete selectors fail closed',()=>{
   const r=detect([author('user','3'),author('assistant','done'),turn('user','3'),turn('assistant','done'),turn('user','new question')]);
   assert.equal(r.lastRole,'');
+});
+
+test('observed current DOM identifies explicit user and final response',()=>{
+  const r=detect([node({class:'group/user-message flex'},'3'),node({'data-chatgpt-assistant-response':'','data-final-response':''},'done')]);
+  assert.deepEqual([r.users,r.assistants,r.lastRole,r.text],[1,1,'assistant','done']);
+});
+test('observed current DOM excludes unfinished response',()=>{
+  const r=detect([node({class:'group/user-message flex'},'3'),node({'data-chatgpt-assistant-response':''},'working')]);
+  assert.equal(r.lastRole,'user');
+  assert.equal(r.assistants,0);
 });
