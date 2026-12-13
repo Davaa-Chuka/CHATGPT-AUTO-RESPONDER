@@ -13,7 +13,8 @@ object ChatDomScript {
         const roots=[
           {selector:'[data-message-author-role="user"],[data-message-author-role="assistant"]',role:e=>e.getAttribute('data-message-author-role')},
           {selector:'[data-turn="user"],[data-turn="assistant"]',role:e=>e.getAttribute('data-turn')},
-          {selector:'[data-testid="user-message"],[data-testid="assistant-message"]',role:e=>e.getAttribute('data-testid')==='user-message'?'user':'assistant'}
+          {selector:'[data-testid="user-message"],[data-testid="assistant-message"]',role:e=>e.getAttribute('data-testid')==='user-message'?'user':'assistant'},
+          {selector:'[class~="group/user-message"],[data-chatgpt-assistant-response][data-final-response]',role:e=>e.getAttribute('data-chatgpt-assistant-response')!==null?'assistant':'user'}
         ];
         const readTurns=()=>{
           const scope=document.querySelector('main')||document;
