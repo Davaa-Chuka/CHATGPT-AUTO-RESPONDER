@@ -130,7 +130,8 @@ class ChatMonitorService : Service() {
                     autoReplyAttempts = o.optInt("auto_reply_attempts"),
                     assistantCandidateText = o.optString("assistant_candidate"),
                     lastAssistantCount = o.optInt("assistant_count", -1),
-                    assistantCandidateCount = o.optInt("assistant_candidate_count", -1)
+                    assistantCandidateCount = o.optInt("assistant_candidate_count", -1),
+                    autoReplyDueSinceMs = o.optLong("auto_reply_due_since")
                 )
             } else ProfileMessageState()
             // Never replay a queued send after Android kills/restarts the service.
@@ -156,7 +157,8 @@ class ChatMonitorService : Service() {
                 .put("auto_reply_attempts", s.autoReplyAttempts)
                 .put("assistant_candidate", s.assistantCandidateText)
                 .put("assistant_count", s.lastAssistantCount)
-                .put("assistant_candidate_count", s.assistantCandidateCount))
+                .put("assistant_candidate_count", s.assistantCandidateCount)
+                .put("auto_reply_due_since", s.autoReplyDueSinceMs))
         }
         val editor = pref.edit().putString("profile_states", all.toString())
         return if (durable) editor.commit() else { editor.apply(); true }
@@ -271,7 +273,7 @@ class ChatMonitorService : Service() {
                 val o = JSONObject(decode(raw))
                 if (MessageReplyPolicy.hasBlockingNotice(o.optString("alerts"))) {
                     val previous = states[p.url] ?: ProfileMessageState()
-                    states[p.url] = previous.copy(pendingSinceMs = 0L, pendingAutoReplyText = "",
+                    states[p.url] = previous.copy(pendingSinceMs = 0L, pendingAutoReplyText = "", autoReplyDueSinceMs = 0L,
                         assistantCandidateText = "", assistantCandidateCount = -1, autoReplyAttempts = 0)
                     persistStates()
                     val reports = getSharedPreferences("monitor_status", MODE_PRIVATE)
@@ -348,7 +350,9 @@ class ChatMonitorService : Service() {
                     ProfileMessageEvent.NO_CHANGE -> Unit
                 }
 
-                if (ProfileMessageTracker.shouldAlertOneHour(result.state, System.currentTimeMillis())) {
+                if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("enabled", false) &&
+                    result.state.pendingAutoReplyText.isBlank() &&
+                    ProfileMessageTracker.shouldAlertOneHour(result.state, System.currentTimeMillis())) {
                     states[p.url] = result.state.copy(oneHourAlerted = true)
                     notifyUser("1 цаг хариу баталгаажаагүй", "${p.name}: шинэ мессежээс хойш 1 цаг өнгөрлөө. Автомат хариу баталгаажаагүй.")
                 }
@@ -384,7 +388,7 @@ class ChatMonitorService : Service() {
             return
         }
         if (!prefs.getBoolean("enabled", false)) {
-            states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
+            states[profile.url] = ProfileMessageTracker.skipAutomaticReply(state)
             persistStates()
             notifyUser("AUTO унтраалттай", "${profile.name}: хариуг илрүүлсэн боловч AUTO унтраалттай тул 3 илгээгээгүй.")
             moveToNextProfile()
@@ -392,7 +396,7 @@ class ChatMonitorService : Service() {
         }
 
         if (!MessageReplyPolicy.shouldSendAutomaticThree(assistantText)) {
-            states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
+            states[profile.url] = ProfileMessageTracker.skipAutomaticReply(state)
             persistStates()
             notifyUser("Автомат 3 алгаслаа", "${profile.name}: APK, хүний оролцоо эсвэл үйлчилгээний хязгаар илэрсэн тул 3 илгээгээгүй.")
             moveToNextProfile()
@@ -504,7 +508,7 @@ class ChatMonitorService : Service() {
                 moveToNextProfile()
             } else if (status in setOf("draft_present", "response_changed", "conversation_changed")) {
                 // A changed conversation or a manual draft invalidates this send decision.
-                states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
+                states[profile.url] = ProfileMessageTracker.skipAutomaticReply(state)
                 persistStates()
                 notifyUser("Автомат 3 алгаслаа", "${profile.name}: чат эсвэл ноорог өөрчлөгдсөн тул илгээгээгүй.")
                 moveToNextProfile()
@@ -556,6 +560,7 @@ class ChatMonitorService : Service() {
     }
 
     private fun alertOverdueProfiles() {
+        if (!getSharedPreferences("settings", MODE_PRIVATE).getBoolean("enabled", false)) return
         var changed = false
         val now = System.currentTimeMillis()
         profiles.forEach { p ->

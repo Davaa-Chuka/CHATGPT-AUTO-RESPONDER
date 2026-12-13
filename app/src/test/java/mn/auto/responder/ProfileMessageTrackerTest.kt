@@ -211,4 +211,46 @@ class ProfileMessageTrackerTest {
         val third = ProfileMessageTracker.observe(second.state, "3", "done", 4, 4000L, 4)
         assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, third.event)
     }
+
+    @Test fun completedAssistantDoesNotCancelUnconfirmedAutomaticReplyClock() {
+        val pending = ProfileMessageState("3", "old", 2, 1000L, baselineReady = true)
+        val first = ProfileMessageTracker.observe(pending, "3", "done", 2, 2000L)
+        val done = ProfileMessageTracker.observe(first.state, "3", "done", 2, 3000L).state
+        assertEquals(0L, done.pendingSinceMs)
+        assertEquals(1000L, done.autoReplyDueSinceMs)
+        assertFalse(ProfileMessageTracker.shouldAlertOneHour(done, 3600999L))
+        assertTrue(ProfileMessageTracker.shouldAlertOneHour(done, 3601000L))
+    }
+
+    @Test fun unconfirmedSendSurvivesRestartForAlertButNotReplay() {
+        val s = ProfileMessageState("3", "done", 2, baselineReady = true,
+            pendingAutoReplyText = "done", autoReplyDueSinceMs = 1000L)
+        val restored = ProfileMessageTracker.afterServiceRestart(s)
+        assertTrue(restored.pendingAutoReplyText.isEmpty())
+        assertTrue(ProfileMessageTracker.shouldAlertOneHour(restored, 3601000L))
+    }
+
+    @Test fun confirmedEchoStartsNewClockAndClearsPreviousReplyDue() {
+        val sent = ProfileMessageState("3", "done", 2, baselineReady = true,
+            lastAutoReplyAssistantText = "done", autoReplyDueSinceMs = 1000L)
+        val echo = ProfileMessageTracker.observeStreaming(sent, "3", 3, 5000L).state
+        assertEquals(0L, echo.autoReplyDueSinceMs)
+        assertEquals(5000L, echo.pendingSinceMs)
+        assertFalse(ProfileMessageTracker.shouldAlertOneHour(echo, 3601000L))
+    }
+
+    @Test fun intentionalSkipDoesNotTriggerFailureAlert() {
+        val due = ProfileMessageState("3", "done", 2, baselineReady = true,
+            pendingAutoReplyText = "done", autoReplyDueSinceMs = 1000L)
+        val skipped = ProfileMessageTracker.skipAutomaticReply(due)
+        assertTrue(skipped.pendingAutoReplyText.isEmpty())
+        assertFalse(ProfileMessageTracker.shouldAlertOneHour(skipped, 9999999L))
+    }
+
+    @Test fun alertBeforeCompletionIsNotRepeatedAfterCompletion() {
+        val pending = ProfileMessageState("3", "old", 2, 1000L, true, true)
+        val first = ProfileMessageTracker.observe(pending, "3", "done", 2, 3601000L)
+        val done = ProfileMessageTracker.observe(first.state, "3", "done", 2, 3602000L).state
+        assertFalse(ProfileMessageTracker.shouldAlertOneHour(done, 9999999L))
+    }
 }

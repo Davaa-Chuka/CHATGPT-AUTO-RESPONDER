@@ -16,7 +16,8 @@ data class ProfileMessageState(
     val autoReplyAttempts: Int = 0,
     val assistantCandidateText: String = "",
     val lastAssistantCount: Int = -1,
-    val assistantCandidateCount: Int = -1
+    val assistantCandidateCount: Int = -1,
+    val autoReplyDueSinceMs: Long = 0L
 )
 
 enum class ProfileMessageEvent { BASELINE, NEW_USER_MESSAGE, ASSISTANT_REPLY, NO_CHANGE }
@@ -75,6 +76,7 @@ object ProfileMessageTracker {
                     lastUserText = user,
                     lastUserCount = userCount,
                     pendingSinceMs = nowMs,
+                    autoReplyDueSinceMs = 0L,
                     oneHourAlerted = false,
                     pendingAutoReplyText = "",
                     autoReplyAttempts = 0,
@@ -116,7 +118,7 @@ object ProfileMessageTracker {
                         lastAssistantCount = if (assistantCount >= 0) assistantCount else previous.lastAssistantCount,
                         lastUserCount = userCount,
                         pendingSinceMs = 0L,
-                        oneHourAlerted = false,
+                        autoReplyDueSinceMs = previous.pendingSinceMs,
                         pendingAutoReplyText = assistant,
                         autoReplyAttempts = 0,
                         assistantCandidateText = ""
@@ -130,6 +132,7 @@ object ProfileMessageTracker {
                     lastUserText = user.ifBlank { previous.lastUserText },
                     lastUserCount = userCount,
                     pendingSinceMs = if (newUser) nowMs else previous.pendingSinceMs,
+                    autoReplyDueSinceMs = if (newUser) 0L else previous.autoReplyDueSinceMs,
                     oneHourAlerted = if (newUser) false else previous.oneHourAlerted,
                     pendingAutoReplyText = "",
                     autoReplyAttempts = 0,
@@ -147,6 +150,7 @@ object ProfileMessageTracker {
                     lastUserText = user,
                     lastUserCount = userCount,
                     pendingSinceMs = nowMs,
+                    autoReplyDueSinceMs = 0L,
                     oneHourAlerted = false,
                     pendingAutoReplyText = "",
                     autoReplyAttempts = 0,
@@ -190,8 +194,12 @@ object ProfileMessageTracker {
         assistantCandidateText = ""
     )
 
-    fun shouldAlertOneHour(state: ProfileMessageState, nowMs: Long): Boolean =
-        state.pendingSinceMs > 0L &&
-            !state.oneHourAlerted &&
-            nowMs - state.pendingSinceMs >= 60L * 60L * 1000L
+    /** Intentional skip is not a failed automatic reply. */
+    fun skipAutomaticReply(state: ProfileMessageState): ProfileMessageState =
+        state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0, autoReplyDueSinceMs = 0L)
+
+    fun shouldAlertOneHour(state: ProfileMessageState, nowMs: Long): Boolean {
+        val since = state.pendingSinceMs.takeIf { it > 0L } ?: state.autoReplyDueSinceMs
+        return since > 0L && !state.oneHourAlerted && nowMs - since >= 60L * 60L * 1000L
+    }
 }
