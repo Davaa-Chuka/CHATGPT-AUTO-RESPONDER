@@ -34,7 +34,12 @@ function fixture(options={}) {
     'state.lastUserCount':'1',
     'JSONObject.quote(profile.url)':JSON.stringify(url)
   };
-  for(const [key,value] of Object.entries(bindings)) script=script.split('+key+').join(value);
+  for(const [key,value] of Object.entries(bindings)) {
+    const placeholder = String.fromCharCode(36,123) + key + '}';
+    assert.ok(script.includes(placeholder), 'Missing Kotlin interpolation: ' + key);
+    script = script.split(placeholder).join(value);
+  }
+  assert.ok(!script.includes(String.fromCharCode(36,123)), 'Unresolved Kotlin interpolation');
   const result=JSON.parse(vm.runInNewContext(script,{document,location,URL,InputEvent:FakeEvent,Event:FakeEvent}));
   return {status:result.status,clicks,draft:editor.value};
 }
