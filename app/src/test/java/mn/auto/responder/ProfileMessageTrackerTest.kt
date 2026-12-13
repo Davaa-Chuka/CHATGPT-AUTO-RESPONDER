@@ -175,4 +175,13 @@ class ProfileMessageTrackerTest {
         assertTrue(truncated.state.pendingAutoReplyText.isEmpty())
         assertTrue(truncated.state.assistantCandidateText.isEmpty())
     }
+
+    @Test fun newUserTurnCannotReusePreviousAssistantCandidate() {
+        val old = ProfileMessageState("3", "old answer", 4, 1000L,
+            baselineReady = true, assistantCandidateText = "candidate")
+        val next = ProfileMessageTracker.observe(old, "new question", "candidate", 5, 2000L)
+        assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, next.event)
+        assertTrue(next.state.pendingAutoReplyText.isEmpty())
+        assertEquals(2000L, next.state.pendingSinceMs)
+    }
 }

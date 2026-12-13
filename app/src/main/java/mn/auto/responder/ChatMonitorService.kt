@@ -236,10 +236,8 @@ class ChatMonitorService : Service() {
         inspecting = true
         val ticket = visitId
         val js = """(function(){
-          const nodes=[...document.querySelectorAll('[data-message-author-role]')];
-          const users=nodes.filter(e=>e.getAttribute('data-message-author-role')==='user');
-          const assistants=nodes.filter(e=>e.getAttribute('data-message-author-role')==='assistant');
-          const norm=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
+          ${ChatDomScript.helpers}
+          const {users,assistants,lastRole,source}=readTurns();
           const mainText=norm(document.querySelector('main'));
           const bodyText=norm(document.body);
           const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
@@ -251,8 +249,9 @@ class ChatMonitorService : Service() {
           return JSON.stringify({
             users:users.length,
             user:users.length?norm(users[users.length-1]):'',
-            assistant:assistants.length?norm(assistants[assistants.length-1])+
-              [...assistants[assistants.length-1].querySelectorAll('a[href]')].map(a=>' '+a.href).join(''):'',
+            assistant:messageText(assistants[assistants.length-1]),
+            lastRole:lastRole,
+            source:source,
             loading:loading,
             mainText:mainText.slice(-900),
             streaming:streaming
@@ -274,7 +273,7 @@ class ChatMonitorService : Service() {
                     }, 1500L)
                     return@evaluateJavascript
                 }
-                if (o.optBoolean("streaming")) {
+                if (o.optBoolean("streaming") || (!loading && o.optString("lastRole") == "user")) {
                     val previous = states[p.url] ?: ProfileMessageState()
                     val result = ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), System.currentTimeMillis())
                     states[p.url] = result.state
@@ -297,6 +296,10 @@ class ChatMonitorService : Service() {
                     return@evaluateJavascript
                 }
                 loadingRetries.remove(p.url)
+                if (o.optString("lastRole") != "assistant") {
+                    moveToNextProfile()
+                    return@evaluateJavascript
+                }
 
                 val old = states[p.url] ?: ProfileMessageState()
                 val result = ProfileMessageTracker.observe(
@@ -375,22 +378,17 @@ class ChatMonitorService : Service() {
           const label=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.innerText,b.getAttribute('data-testid')].join(' ').toLowerCase();
           const streaming=buttons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
           if(streaming) return JSON.stringify({status:'streaming'});
-          const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"]')];
-          const editor=editors.find(e=>e.id==='prompt-textarea') ||
-            editors.find(e=>e.getAttribute('role')==='textbox') || editors[0];
-          if(!editor || !editor.isConnected) return JSON.stringify({status:'no_editor'});
+          ${ChatDomScript.helpers}
+          const editor=document.querySelector('#prompt-textarea');
+          if(!editor || !visible(editor) || !(editor.isContentEditable || editor.tagName==='TEXTAREA'))
+            return JSON.stringify({status:'no_editor'});
           const draft=(editor.innerText||editor.value||'').trim();
           if(draft.length>0) return JSON.stringify({status:'draft_present'});
-          const send=document.querySelector('button[data-testid="send-button"]') ||
-            [...document.querySelectorAll('button')].find(b=>/send prompt|send message/i.test(label(b)));
-          if(!send || !send.isConnected) return JSON.stringify({status:'no_send_button'});
-          // An empty composer normally has a disabled send button. Check enabled state only after input.
-          const assistantNodes=[...document.querySelectorAll('[data-message-author-role="assistant"]')];
-          const latest=assistantNodes[assistantNodes.length-1];
-          const latestText=latest?(latest.innerText||latest.textContent||'').replace(/\s+/g,' ').trim()+
-            [...latest.querySelectorAll('a[href]')].map(a=>' '+a.href).join(''):'';
-          const userNodes=[...document.querySelectorAll('[data-message-author-role="user"]')];
-          if(latestText!==${JSONObject.quote(assistantText)} || userNodes.length!==${state.lastUserCount})
+          const turns=readTurns();
+          const latestText=messageText(turns.assistants[turns.assistants.length-1]);
+          const lastUser=norm(turns.users[turns.users.length-1]);
+          if(turns.lastRole!=='assistant' || latestText!==${JSONObject.quote(assistantText)} ||
+             lastUser!==${JSONObject.quote(state.lastUserText)} || turns.users.length!==${state.lastUserCount})
             return JSON.stringify({status:'response_changed'});
           // No timer: revalidate the current URL, composer and streaming state,
           // populate the composer, and click in one synchronous JS task.
@@ -416,8 +414,9 @@ class ChatMonitorService : Service() {
           const currentDraft=(editor.innerText||editor.value||'').trim();
           const currentButtons=[...document.querySelectorAll('button')];
           const nowStreaming=currentButtons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
-          const currentSend=document.querySelector('button[data-testid="send-button"]') ||
-            currentButtons.find(b=>/send prompt|send message/i.test(label(b)));
+          const composer=editor.closest('form');
+          const sendCandidates=[...(composer||document).querySelectorAll('button[data-testid="send-button"]')].filter(visible);
+          const currentSend=sendCandidates.length===1?sendCandidates[0]:null;
           if(!editor.isConnected || currentDraft!=='3' || nowStreaming || !currentSend ||
              !currentSend.isConnected || currentSend.disabled || currentSend.getAttribute('aria-disabled')==='true'){
             // The composer was empty before this task, so remove only the text
@@ -477,16 +476,16 @@ class ChatMonitorService : Service() {
         val ticket = visitId
         if (!validVisit(ticket, profile, view)) return
         val js = """(function(){
-          const users=[...document.querySelectorAll('[data-message-author-role="user"]')];
-          const last=users.length?users[users.length-1]:null;
-          return JSON.stringify({count:users.length,text:(last?.innerText||last?.textContent||'').trim()});
+          ${ChatDomScript.helpers}
+          const {users}=readTurns();
+          return JSON.stringify({count:users.length,text:norm(users[users.length-1])});
         })()"""
         view.evaluateJavascript(js) { raw ->
             if (!validVisit(ticket, profile, view)) return@evaluateJavascript
             val result = try { JSONObject(decode(raw)) } catch (_: Exception) { JSONObject() }
             val latest = result.optString("text").trim()
             val currentUserCount = result.optInt("count")
-            if (latest == "3" && currentUserCount > previousUserCount) {
+            if (latest == "3" && currentUserCount == previousUserCount + 1) {
                 notifyUser("Автомат 3 баталгаажлаа", "${profile.name}: хэрэглэгчийн 3 мессеж чатанд бүртгэгдлээ.")
             } else {
                 notifyUser("3 илгээлт баталгаажаагүй", "${profile.name}: товч дарагдсан ч 3 мессеж чатанд бүртгэгдсэнийг баталж чадсангүй. Давхар илгээхгүй.")

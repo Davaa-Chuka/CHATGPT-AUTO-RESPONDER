@@ -83,7 +83,7 @@ object ProfileMessageTracker {
             // Require the exact same completed assistant text on two separate polls.
             // This protects against sending "3" in response to a still-growing answer
             // if the site's streaming indicator is absent or changes.
-            if (assistant == previous.assistantCandidateText) {
+            if (!newUser && assistant == previous.assistantCandidateText) {
                 // Never queue an automatic reply to a changed/rehydrated assistant
                 // message unless a new user message is currently awaiting a reply.
                 if (previous.pendingSinceMs <= 0L) {

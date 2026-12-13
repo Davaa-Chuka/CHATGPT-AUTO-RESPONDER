@@ -1,0 +1,31 @@
+package mn.auto.responder
+
+/**
+ * Shared, explicit-role-only DOM extraction for inspection, send and verification.
+ * No guessing based on message text, colours or alternating element positions.
+ */
+object ChatDomScript {
+    val helpers = """
+        const norm=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
+        const messageText=e=>e?norm(e)+[...e.querySelectorAll('a[href]')].map(a=>' '+a.href).join(''):'';
+        const visible=e=>e.isConnected && e.getClientRects().length>0 &&
+          !e.closest('[aria-hidden="true"],[hidden]');
+        const roots=[
+          {selector:'[data-message-author-role="user"],[data-message-author-role="assistant"]',role:e=>e.getAttribute('data-message-author-role')},
+          {selector:'[data-turn="user"],[data-turn="assistant"]',role:e=>e.getAttribute('data-turn')},
+          {selector:'[data-testid="user-message"],[data-testid="assistant-message"]',role:e=>e.getAttribute('data-testid')==='user-message'?'user':'assistant'}
+        ];
+        const readTurns=()=>{
+          const scope=document.querySelector('main')||document;
+          for(const candidate of roots){
+            const all=[...scope.querySelectorAll(candidate.selector)].filter(visible);
+            const outer=all.filter(e=>!all.some(other=>other!==e && other.contains(e)));
+            const users=outer.filter(e=>candidate.role(e)==='user');
+            const assistants=outer.filter(e=>candidate.role(e)==='assistant');
+            if(users.length && (assistants.length || outer.length===1))
+              return {users,assistants,lastRole:candidate.role(outer[outer.length-1]),source:candidate.selector};
+          }
+          return {users:[],assistants:[],lastRole:'',source:''};
+        };
+    """.trimIndent()
+}
