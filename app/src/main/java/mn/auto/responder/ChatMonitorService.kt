@@ -389,7 +389,8 @@ class ChatMonitorService : Service() {
           const editor=document.querySelector('#prompt-textarea');
           if(!editor || !visible(editor) || !(editor.isContentEditable || editor.tagName==='TEXTAREA'))
             return JSON.stringify({status:'no_editor'});
-          const draft=(editor.innerText||editor.value||'').trim();
+          const readDraft=e=>(e.tagName==='TEXTAREA'?e.value:e.innerText||e.textContent||'').trim();
+          const draft=readDraft(editor);
           if(draft.length>0) return JSON.stringify({status:'draft_present'});
           const turns=readTurns();
           const latestText=messageText(turns.assistants[turns.assistants.length-1]);
@@ -418,13 +419,19 @@ class ChatMonitorService : Service() {
           }
           editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'3'}));
           editor.dispatchEvent(new Event('change',{bubbles:true}));
-          const currentDraft=(editor.innerText||editor.value||'').trim();
+          const currentDraft=readDraft(editor);
           const currentButtons=[...document.querySelectorAll('button')];
           const nowStreaming=currentButtons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
           const composer=editor.closest('form');
           const sendCandidates=[...(composer||document).querySelectorAll('button[data-testid="send-button"]')].filter(visible);
           const currentSend=sendCandidates.length===1?sendCandidates[0]:null;
-          if(!editor.isConnected || currentDraft!=='3' || nowStreaming || !currentSend ||
+          const finalTurns=readTurns();
+          const sameFinalResponse=finalTurns.lastRole==='assistant' &&
+            finalTurns.users.length===${state.lastUserCount} &&
+            norm(finalTurns.users[finalTurns.users.length-1])===${JSONObject.quote(state.lastUserText)} &&
+            messageText(finalTurns.assistants[finalTurns.assistants.length-1])===${JSONObject.quote(assistantText)};
+          if(location.href!==currentUrl.href || !sameFinalResponse ||
+             !editor.isConnected || currentDraft!=='3' || nowStreaming || !currentSend ||
              !currentSend.isConnected || currentSend.disabled || currentSend.getAttribute('aria-disabled')==='true'){
             // The composer was empty before this task, so remove only the text
             // inserted by this task if the final safety check fails.
@@ -465,8 +472,15 @@ class ChatMonitorService : Service() {
                 handler.postDelayed({
                     if (validVisit(ticket, profile, view)) verifyAutomaticThree(profile, view, state.lastUserCount)
                 }, 1500L)
-            } else if (status == "unknown" || status.isBlank()) {
+            } else if (status !in setOf("streaming", "no_editor", "draft_present", "response_changed",
+                    "conversation_changed", "safety_check_failed")) {
                 notifyUser("3 илгээлт баталгаажаагүй", "${profile.name}: үйлдлийн үр дүн тодорхойгүй. Давхар илгээхгүй.")
+                moveToNextProfile()
+            } else if (status in setOf("draft_present", "response_changed", "conversation_changed")) {
+                // A changed conversation or a manual draft invalidates this send decision.
+                states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
+                persistStates()
+                notifyUser("Автомат 3 алгаслаа", "${profile.name}: чат эсвэл ноорог өөрчлөгдсөн тул илгээгээгүй.")
                 moveToNextProfile()
             } else {
                 val attempts = state.autoReplyAttempts + 1
