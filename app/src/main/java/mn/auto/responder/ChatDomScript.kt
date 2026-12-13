@@ -17,15 +17,26 @@ object ChatDomScript {
         ];
         const readTurns=()=>{
           const scope=document.querySelector('main')||document;
+          const matches=[];
           for(const candidate of roots){
             const all=[...scope.querySelectorAll(candidate.selector)].filter(visible);
             const outer=all.filter(e=>!all.some(other=>other!==e && other.contains(e)));
             const users=outer.filter(e=>candidate.role(e)==='user');
             const assistants=outer.filter(e=>candidate.role(e)==='assistant');
             if(users.length && (assistants.length || outer.length===1))
-              return {users,assistants,lastRole:candidate.role(outer[outer.length-1]),source:candidate.selector};
+              matches.push({users,assistants,lastRole:candidate.role(outer[outer.length-1]),source:candidate.selector});
           }
-          return {users:[],assistants:[],lastRole:'',source:''};
+          const empty={users:[],assistants:[],lastRole:'',source:''};
+          const complete=matches.filter(m=>m.assistants.length>0);
+          const best=complete[0]||matches[0];
+          if(!best) return empty;
+          // A partial selector must not mask an explicitly marked completed conversation.
+          // Conflicting complete views are unsafe: do not infer which one is correct.
+          if(complete.some(m=>m.users.length!==best.users.length ||
+              m.assistants.length!==best.assistants.length || m.lastRole!==best.lastRole ||
+              norm(m.users[m.users.length-1])!==norm(best.users[best.users.length-1])))
+            return empty;
+          return best;
         };
     """.trimIndent()
 }

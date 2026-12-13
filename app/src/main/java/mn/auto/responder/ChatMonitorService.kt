@@ -137,7 +137,7 @@ class ChatMonitorService : Service() {
         }
     }
 
-    private fun persistStates() {
+    private fun persistStates(durable: Boolean = false): Boolean {
         val pref = getSharedPreferences("monitor_state", MODE_PRIVATE)
         val all = try { JSONObject(pref.getString("profile_states", "{}") ?: "{}") }
             catch (_: Exception) { JSONObject() }
@@ -154,8 +154,8 @@ class ChatMonitorService : Service() {
                 .put("auto_reply_attempts", s.autoReplyAttempts)
                 .put("assistant_candidate", s.assistantCandidateText))
         }
-        getSharedPreferences("monitor_state", MODE_PRIVATE).edit()
-            .putString("profile_states", all.toString()).apply()
+        val editor = pref.edit().putString("profile_states", all.toString())
+        return if (durable) editor.commit() else { editor.apply(); true }
     }
 
     private fun createMonitorWebView() {
@@ -439,7 +439,11 @@ class ChatMonitorService : Service() {
         // Persist a send reservation before calling JS. If the result is lost,
         // never replay the same click just because the WebView timed out.
         states[profile.url] = state.copy(pendingAutoReplyText = "", lastAutoReplyAssistantText = assistantText)
-        persistStates()
+        if (!persistStates(durable = true)) {
+            notifyUser("Автомат 3 зогслоо", "${profile.name}: илгээлтийн төлөвийг хадгалж чадсангүй. 3 илгээгээгүй.")
+            moveToNextProfile()
+            return
+        }
         view.evaluateJavascript(js) { raw ->
             if (!validVisit(ticket, profile, view)) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
@@ -511,7 +515,7 @@ class ChatMonitorService : Service() {
             val state = states[p.url] ?: return@forEach
             if (ProfileMessageTracker.shouldAlertOneHour(state, now)) {
                 states[p.url] = state.copy(oneHourAlerted = true)
-                notifyUser("1 цаг хариу баталгаажаагүй", "${p.name}: нэг цагийн дотор хариу баталгаажаагүй.")
+                notifyUser("1 цаг хариу баталгаажаагүй", "${p.name}: нэг цагийн дотор хариу баталгаажаагүй.", p.url)
                 changed = true
             }
         }
@@ -567,9 +571,8 @@ class ChatMonitorService : Service() {
             .build()
     }
 
-    private fun notifyUser(title: String, message: String) {
+    private fun notifyUser(title: String, message: String, profileKey: String = currentProfile()?.url.orEmpty()) {
         // Preserve separate notifications for different chats and event types.
-        val profileKey = currentProfile()?.url.orEmpty()
         StatusNotifications.show(this, title, message, 9300 + ((title + "|" + profileKey).hashCode() and 0x3ffff))
     }
 
