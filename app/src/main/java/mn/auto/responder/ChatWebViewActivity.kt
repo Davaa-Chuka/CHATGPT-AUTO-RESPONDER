@@ -143,91 +143,37 @@ class ChatWebViewActivity : Activity() {
             StatusNotifications.show(this, "Чат баталгаажаагүй", "$chatName: URL таарахгүй байна.", 8102)
             return
         }
+        lastDiagnosticReport = "DOM diagnostic started; waiting for WebView callback."
         val js = """(function(){
-          ${ChatDomScript.helpers}
-          const detected=readTurns();
-          const selectors=['[data-message-author-role]','[data-message-id]','[data-testid*="message"]','[data-testid*="conversation"]','[role="article"]','article','main'];
-          const counts={}; selectors.forEach(sel=>{try{counts[sel]=document.querySelectorAll(sel).length}catch(e){counts[sel]=-1}});
-          const main=document.querySelector('main');
-          const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"],[role="textbox"]')].filter(x=>x.getClientRects().length);
-          const candidates=[...document.querySelectorAll('[data-message-author-role],[data-message-id],[data-testid*="message"],[data-testid*="conversation"],[role="article"],article')];
-          const unique=[...new Set(candidates)].filter(e=>norm(e).length>25).slice(-18).map(e=>({
-            tag:e.tagName,role:e.getAttribute('data-message-author-role')||e.getAttribute('role')||'',
-            testid:e.getAttribute('data-testid')||'',messageId:e.getAttribute('data-message-id')||'',
-            cls:(typeof e.className==='string'?e.className:'').slice(0,80),text:norm(e).slice(0,220)
-          }));
-          const textSamples=main?[...main.querySelectorAll('*')].map(e=>{
-            const direct=[...e.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();
-            const rect=e.getBoundingClientRect();
-            return {tag:e.tagName,role:e.getAttribute('role')||'',testid:e.getAttribute('data-testid')||'',
-              cls:(typeof e.className==='string'?e.className:'').slice(0,90),direct:direct.slice(0,180),
-              textLength:norm(e).length,visible:rect.width>0&&rect.height>0};
-          }).filter(x=>x.visible&&x.direct.length>12).slice(-24):[];
-          const roots=[document];
-          const shadowHosts=[...document.querySelectorAll('*')].filter(e=>e.shadowRoot);
-          shadowHosts.forEach(e=>roots.push(e.shadowRoot));
-          const frameInfo=[...document.querySelectorAll('iframe')].map(f=>{
-            try{return {src:f.src||'',sameOrigin:!!f.contentDocument,body:f.contentDocument?norm(f.contentDocument.body).slice(-500):''}}
-            catch(e){return {src:f.src||'',sameOrigin:false,body:'cross-origin'};}
-          });
-          const deepSamples=[];
-          roots.forEach(root=>{
-            try{
-              [...root.querySelectorAll('*')].forEach(e=>{
-                const direct=[...e.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE)
-                  .map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();
-                if(direct.length>12){
-                  const rect=e.getBoundingClientRect();
-                  deepSamples.push({tag:e.tagName,role:e.getAttribute('role')||'',
-                    testid:e.getAttribute('data-testid')||'',cls:(typeof e.className==='string'?e.className:'').slice(0,100),
-                    direct:direct.slice(0,260),visible:rect.width>0&&rect.height>0});
-                }
-              });
-            }catch(e){}
-          });
-          const ancestorSamples=[];
-          const targets=[...document.querySelectorAll('main p,main [dir="auto"]')].slice(-28);
-          targets.forEach((node,idx)=>{
-            const chain=[];let cur=node;
-            for(let depth=0;cur&&depth<5;depth++,cur=cur.parentElement){
-              const direct=[...cur.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE)
-                .map(n=>n.textContent||'').join(' ').replace(/\s+/g,' ').trim();
-              chain.push({tag:cur.tagName,role:cur.getAttribute('role')||'',
-                testid:cur.getAttribute('data-testid')||'',author:cur.getAttribute('data-message-author-role')||'',
-                cls:(typeof cur.className==='string'?cur.className:'').slice(0,180),
-                text:norm(cur).slice(0,280),direct:direct.slice(0,160)});
-            }
-            ancestorSamples.push({index:idx,tag:node.tagName,dir:node.getAttribute('dir')||'',
-              text:norm(node).slice(0,280),chain:chain});
-          });
-          const mainText=norm(main),bodyText=norm(document.body);
-          const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
-          const extraCounts={detectedUsers:detected.users.length,detectedAssistants:detected.assistants.length,
-            detectorSource:detected.source,lastRole:detected.lastRole,
-            conversationTurn:document.querySelectorAll('[data-testid*="conversation-turn"]').length,
-            messageClass:document.querySelectorAll('[class*="message"],[class*="markdown"]').length,
-            paragraphs:document.querySelectorAll('main p').length,dirAuto:document.querySelectorAll('main [dir="auto"]').length,
-            shadowHosts:shadowHosts.length,iframes:frameInfo.length};
-          return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,counts:counts,extraCounts:extraCounts,
-            loading:loading,editor:editors.length>0,editorCount:editors.length,mainText:mainText.slice(-1800),
-            bodyText:bodyText.slice(-2200),candidates:unique,textSamples:textSamples,
-            deepSamples:deepSamples.filter(x=>x.visible).slice(-35),ancestorSamples:ancestorSamples,frames:frameInfo});
+          const report={ready:document.readyState,counts:{},samples:[],errors:[]};
+          try {
+            const selectors=['main','article','[data-message-author-role]','[data-turn]','[data-testid*="conversation-turn"]','[data-message-id]','#prompt-textarea','iframe','[role="article"]'];
+            selectors.forEach(sel=>{report.counts[sel]=document.querySelectorAll(sel).length;});
+            const nodes=document.querySelectorAll('main article,main [data-turn],main [data-message-author-role],main [data-testid*="conversation-turn"],main p');
+            Array.from(nodes).slice(-20).forEach(node=>{
+              const chain=[];let e=node;
+              for(let i=0;e&&i<5;i++,e=e.parentElement){
+                chain.push({tag:e.tagName,author:e.getAttribute('data-message-author-role'),turn:e.getAttribute('data-turn'),role:e.getAttribute('role'),testid:e.getAttribute('data-testid'),cls:(typeof e.className==='string'?e.className:'').slice(0,160)});
+              }
+              report.samples.push(chain);
+            });
+          } catch(e){report.errors.push('structure: '+String(e));}
+          try {
+            ${ChatDomScript.helpers}
+            const t=readTurns();
+            report.detected={users:t.users.length,assistants:t.assistants.length,lastRole:t.lastRole,source:t.source};
+          } catch(e){report.errors.push('detector: '+String(e));}
+          return JSON.stringify(report);
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
                 val o = org.json.JSONObject(decodeJs(raw))
-                val counts = o.optJSONObject("counts")?.toString() ?: "тооллого алга"
-                val candidates = o.optJSONArray("candidates")?.toString()?.take(900) ?: "candidate алга"
-                val samples = o.optJSONArray("textSamples")?.toString()?.take(1400) ?: "text sample алга"
-                val deep = o.optJSONArray("deepSamples")?.toString()?.take(6000) ?: "deep sample алга"
-                val frames = o.optJSONArray("frames")?.toString()?.take(1400) ?: "iframe алга"
-                val ancestors = o.optJSONArray("ancestorSamples")?.toString()?.take(9000) ?: "ancestor sample алга"
-                val extra = o.optJSONObject("extraCounts")?.toString() ?: "нэмэлт тооллого алга"
-                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS\nНэр: $chatName\nURL: ${o.optString("url")}\nDOM: ${o.optString("ready")}\nLoading: ${o.optBoolean("loading")}\nSelectors: $counts\nExtra: $extra\nEditor: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nMAIN: ${o.optString("mainText")}\nBODY: ${o.optString("bodyText")}\nCANDIDATES: $candidates\nTEXT SAMPLES: $samples\nDEEP TEXT: $deep\nANCESTOR SAMPLES: $ancestors\nIFRAMES: $frames"
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nDOM: ${o.optString("ready")} | Loading: ${o.optBoolean("loading")}\nSelector: $counts\nНэмэлт: $extra\nБичих талбар: ${o.optBoolean("editor")} (${o.optInt("editorCount")})\nANCESTOR SAMPLE: $ancestors\nDEEP TEXT: $deep\nIFRAME: $frames\nTEXT SAMPLE: $samples\nCANDIDATE: $candidates\nMAIN: ${o.optString("mainText").takeLast(400)}\nОношилгоо: 3 илгээгээгүй."
+                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS (structure only)\n" + o.toString(2)
+                status.text = lastDiagnosticReport
                 StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
-            } catch (_: Exception) {
-                status.text = "DOM хариу уншигдсангүй. Хариу илгээгээгүй."
+            } catch (e: Exception) {
+                lastDiagnosticReport = "DOM diagnostic failed: " + e.javaClass.simpleName + "; callback=" + (if (raw == null) "null" else if (raw == "null") "JS null" else "length " + raw.length)
+                status.text = lastDiagnosticReport + "\nХариу илгээгээгүй."
                 StatusNotifications.show(this, "Шалгалтын алдаа", "$chatName: DOM оношилгоо уншиж чадсангүй; 3 илгээгээгүй.", 8105)
             }
         }
