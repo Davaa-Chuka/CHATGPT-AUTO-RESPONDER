@@ -34,7 +34,9 @@ jobs:
         with:
           node-version: '22'
       - name: Run DOM JavaScript fixture tests
-        run: node --test app/src/test/js/*.test.cjs
+        run: node --test app/src/test/js/chat-dom.test.cjs app/src/test/js/chat-send.test.cjs
+      - name: Run real Chromium DOM tests
+        run: node --test app/src/test/js/chat-browser.test.cjs
       - name: Run unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
