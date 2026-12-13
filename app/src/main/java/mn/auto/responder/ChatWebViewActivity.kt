@@ -149,14 +149,12 @@ class ChatWebViewActivity : Activity() {
           try {
             const selectors=['main','article','[data-message-author-role]','[data-turn]','[data-testid*="conversation-turn"]','[data-message-id]','#prompt-textarea','iframe','[role="article"]'];
             selectors.forEach(sel=>{report.counts[sel]=document.querySelectorAll(sel).length;});
-            const nodes=document.querySelectorAll('main article,main [data-turn],main [data-message-author-role],main [data-testid*="conversation-turn"],main p');
-            Array.from(nodes).slice(-20).forEach(node=>{
-              const chain=[];let e=node;
-              for(let i=0;e&&i<5;i++,e=e.parentElement){
-                chain.push({tag:e.tagName,author:e.getAttribute('data-message-author-role'),turn:e.getAttribute('data-turn'),role:e.getAttribute('role'),testid:e.getAttribute('data-testid'),cls:(typeof e.className==='string'?e.className:'').slice(0,160)});
-              }
-              report.samples.push(chain);
-            });
+            const describe=e=>({tag:e.tagName,role:e.getAttribute('role'),label:e.getAttribute('aria-label'),testid:e.getAttribute('data-testid'),editable:e.getAttribute('contenteditable'),attrs:[...e.attributes].map(a=>a.name),cls:(typeof e.className==='string'?e.className:'').slice(0,180)});
+            const chain=e=>{const out=[];for(let i=0;e&&i<12;i++,e=e.parentElement)out.push(describe(e));return out;};
+            const nodes=[...document.querySelectorAll('main p')].filter(e=>!e.closest('[contenteditable="true"]'));
+            report.samples=[...new Set([...nodes.slice(0,3),...nodes.slice(-3)])].map(chain);
+            report.editors=[...document.querySelectorAll('[contenteditable="true"],textarea,[role="textbox"]')].slice(0,5).map(chain);
+            report.controls=[...document.querySelectorAll('main button')].slice(-30).map(e=>({control:describe(e),parents:chain(e).slice(1,5)}));
           } catch(e){report.errors.push('structure: '+String(e));}
           try {
             ${ChatDomScript.helpers}
