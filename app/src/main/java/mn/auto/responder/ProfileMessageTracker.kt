@@ -46,25 +46,25 @@ object ProfileMessageTracker {
             )
         }
 
-        // The service records the assistant response that triggered its own
-        // automatic "3". When that outgoing user message appears in the DOM,
-        // consume it as our send echo rather than treating it as a fresh user turn.
-        // Otherwise the assistant's acknowledgement could trigger an endless 3 loop.
+        // A confirmed new automatic 3 is a new work cycle, not a duplicate of
+        // the previous assistant response. Do not queue a send for the echo itself.
         val isAutomaticThreeEcho =
             previous.lastAutoReplyAssistantText.isNotBlank() &&
             user == "3" &&
-            userCount > previous.lastUserCount
+            userCount == previous.lastUserCount + 1
         if (isAutomaticThreeEcho) {
             return Result(
                 previous.copy(
                     lastUserText = user,
                     lastUserCount = userCount,
-                    pendingSinceMs = 0L,
+                    pendingSinceMs = nowMs,
                     oneHourAlerted = false,
+                    pendingAutoReplyText = "",
+                    autoReplyAttempts = 0,
                     lastAutoReplyAssistantText = "",
-                    assistantCandidateText = ""
+                    assistantCandidateText = if (assistant.isNotBlank() && assistant != previous.lastAssistantText) assistant else ""
                 ),
-                ProfileMessageEvent.NO_CHANGE
+                ProfileMessageEvent.NEW_USER_MESSAGE
             )
         }
 
@@ -111,6 +111,9 @@ object ProfileMessageTracker {
                     lastUserCount = userCount,
                     pendingSinceMs = if (newUser) nowMs else previous.pendingSinceMs,
                     oneHourAlerted = if (newUser) false else previous.oneHourAlerted,
+                    pendingAutoReplyText = "",
+                    autoReplyAttempts = 0,
+                    lastAutoReplyAssistantText = if (newUser) "" else previous.lastAutoReplyAssistantText,
                     assistantCandidateText = assistant
                 ),
                 if (newUser) ProfileMessageEvent.NEW_USER_MESSAGE else ProfileMessageEvent.NO_CHANGE
@@ -124,6 +127,9 @@ object ProfileMessageTracker {
                     lastUserCount = userCount,
                     pendingSinceMs = nowMs,
                     oneHourAlerted = false,
+                    pendingAutoReplyText = "",
+                    autoReplyAttempts = 0,
+                    lastAutoReplyAssistantText = "",
                     assistantCandidateText = ""
                 ),
                 ProfileMessageEvent.NEW_USER_MESSAGE

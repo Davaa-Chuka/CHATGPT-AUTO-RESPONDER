@@ -215,7 +215,8 @@ class ChatMonitorService : Service() {
           return JSON.stringify({
             users:users.length,
             user:users.length?norm(users[users.length-1]):'',
-            assistant:assistants.length?norm(assistants[assistants.length-1]):'',
+            assistant:assistants.length?norm(assistants[assistants.length-1])+
+              [...assistants[assistants.length-1].querySelectorAll('a[href]')].map(a=>' '+a.href).join(''):'',
             loading:loading,
             mainText:mainText.slice(-900),
             streaming:streaming
@@ -231,10 +232,11 @@ class ChatMonitorService : Service() {
                     if (retryCount < 12) {
                         loadingRetries[p.url] = retryCount + 1
                         if (retryCount == 0) notifyUser("Чатын агуулга ачаалж байна", "${p.name}: чатны мессеж хараахан DOM-д ороогүй. 5 секунд тутамд дахин шалгана; автомат 3 илгээхгүй.")
-                        handler.postDelayed({ if (active && currentProfile()?.url == p.url) inspectCurrentProfile() }, 5000L)
+                        // Yield to other registered chats rather than blocking the whole queue.
+                        moveToNextProfile()
                     } else {
                         loadingRetries.remove(p.url)
-                        notifyUser("Чатын агуулга илрээгүй", "${p.name}: 60 секунд шалгасан ч мессежийн бүтэц илрээгүй. Профайлыг алгаслаа; автомат 3 илгээхгүй.")
+                        notifyUser("Чатын агуулга илрээгүй", "${p.name}: 12 удаа шалгасан ч мессежийн бүтэц илрээгүй. Профайлыг алгаслаа; автомат 3 илгээхгүй.")
                         moveToNextProfile()
                     }
                     return@evaluateJavascript
@@ -319,7 +321,14 @@ class ChatMonitorService : Service() {
           const send=document.querySelector('button[data-testid="send-button"]') ||
             [...document.querySelectorAll('button')].find(b=>/send prompt|send message/i.test(label(b)));
           if(!send || !send.isConnected) return JSON.stringify({status:'no_send_button'});
-          if(send.disabled || send.getAttribute('aria-disabled')==='true') return JSON.stringify({status:'send_disabled'});
+          // An empty composer normally has a disabled send button. Check enabled state only after input.
+          const assistantNodes=[...document.querySelectorAll('[data-message-author-role="assistant"]')];
+          const latest=assistantNodes[assistantNodes.length-1];
+          const latestText=latest?(latest.innerText||latest.textContent||'').replace(/\s+/g,' ').trim()+
+            [...latest.querySelectorAll('a[href]')].map(a=>' '+a.href).join(''):'';
+          const userNodes=[...document.querySelectorAll('[data-message-author-role="user"]')];
+          if(latestText!==${JSONObject.quote(assistantText)} || userNodes.length!==${state.lastUserCount})
+            return JSON.stringify({status:'response_changed'});
           // No timer: revalidate the current URL, composer and streaming state,
           // populate the composer, and click in one synchronous JS task.
           const currentUrl=new URL(location.href);

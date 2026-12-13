@@ -70,31 +70,56 @@ class ProfileMessageTrackerTest {
         assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, r.event)
     }
 
-    @Test fun ownAutomaticThreeEchoDoesNotStartAnotherReplyCycle() {
-        val afterAutomaticSend = ProfileMessageState(
-            lastUserText = "question",
-            lastAssistantText = "assistant answer",
-            lastUserCount = 2,
-            baselineReady = true,
+    @Test fun ownAutomaticThreeEchoStartsNextWorkCycleWithoutDuplicateSend() {
+        val sent = ProfileMessageState(
+            lastUserText = "question", lastAssistantText = "assistant answer",
+            lastUserCount = 2, baselineReady = true,
             lastAutoReplyAssistantText = "assistant answer"
         )
-
-        val echo = ProfileMessageTracker.observe(
-            afterAutomaticSend, "3", "assistant answer", 3, 15000L
-        )
-        assertEquals(ProfileMessageEvent.NO_CHANGE, echo.event)
-        assertEquals("3", echo.state.lastUserText)
-        assertEquals(3, echo.state.lastUserCount)
-        assertEquals(0L, echo.state.pendingSinceMs)
+        val echo = ProfileMessageTracker.observe(sent, "3", "assistant answer", 3, 15000L)
+        assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, echo.event)
+        assertEquals(15000L, echo.state.pendingSinceMs)
+        assertTrue(echo.state.pendingAutoReplyText.isEmpty())
         assertTrue(echo.state.lastAutoReplyAssistantText.isEmpty())
+        val unchanged = ProfileMessageTracker.observe(echo.state, "3", "assistant answer", 3, 16000L)
+        assertTrue(unchanged.state.pendingAutoReplyText.isEmpty())
+        val first = ProfileMessageTracker.observe(unchanged.state, "3", "next completed work", 3, 20000L)
+        assertTrue(first.state.pendingAutoReplyText.isEmpty())
+        val second = ProfileMessageTracker.observe(first.state, "3", "next completed work", 3, 25000L)
+        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, second.event)
+        assertEquals("next completed work", second.state.pendingAutoReplyText)
+    }
 
-        // ChatGPT may acknowledge the automatic "3". With no pending user turn,
-        // that acknowledgement must not queue another automatic "3".
-        val acknowledgement = ProfileMessageTracker.observe(
-            echo.state, "3", "acknowledgement", 3, 20000L
-        )
-        assertEquals(ProfileMessageEvent.NO_CHANGE, acknowledgement.event)
-        assertTrue(acknowledgement.state.pendingAutoReplyText.isEmpty())
+    @Test fun automaticEchoAndNewAnswerBetweenPollsRemainDetectable() {
+        val sent = ProfileMessageState("3", "old work", 2, baselineReady = true,
+            lastAutoReplyAssistantText = "old work")
+        val echo = ProfileMessageTracker.observe(sent, "3", "next work", 3, 15000L)
+        val stable = ProfileMessageTracker.observe(echo.state, "3", "next work", 3, 20000L)
+        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, stable.event)
+        assertEquals("next work", stable.state.pendingAutoReplyText)
+    }
+
+    @Test fun independentChatsContinueTheirOwnCycles() {
+        val a = ProfileMessageState("3", "A old", 2, baselineReady = true,
+            lastAutoReplyAssistantText = "A old")
+        val b = ProfileMessageState("3", "B old", 7, baselineReady = true,
+            lastAutoReplyAssistantText = "B old")
+        val aEcho = ProfileMessageTracker.observe(a, "3", "A new", 3, 10000L)
+        val bEcho = ProfileMessageTracker.observe(b, "3", "B new", 8, 11000L)
+        val aDone = ProfileMessageTracker.observe(aEcho.state, "3", "A new", 3, 15000L)
+        val bDone = ProfileMessageTracker.observe(bEcho.state, "3", "B new", 8, 16000L)
+        assertEquals("A new", aDone.state.pendingAutoReplyText)
+        assertEquals("B new", bDone.state.pendingAutoReplyText)
+        assertEquals(3, aDone.state.lastUserCount)
+        assertEquals(8, bDone.state.lastUserCount)
+    }
+
+    @Test fun newManualMessageInvalidatesPreviouslyQueuedSend() {
+        val queued = ProfileMessageState("3", "old answer", 2, baselineReady = true,
+            pendingAutoReplyText = "old answer")
+        val updated = ProfileMessageTracker.observe(queued, "manual message", "old answer", 3, 20000L)
+        assertTrue(updated.state.pendingAutoReplyText.isEmpty())
+        assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, updated.event)
     }
 
     @Test fun serviceRestartClearsUnsentAutomaticReplyToPreventStaleReplay() {
