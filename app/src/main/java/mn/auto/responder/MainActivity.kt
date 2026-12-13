@@ -146,9 +146,13 @@ class MainActivity : Activity() {
         if(url.isNotBlank() && !ChatUrlPolicy.isValidChatUrl(url)){urlInput.error="Зөв HTTPS ChatGPT /c/<id> холбоос оруулна уу";return}
         val i=profiles.indexOfFirst { it.optString("name").equals(name,true) }
         val p=JSONObject().put("name",name).put("url",url).put("archived",false)
+        val duplicate = profiles.indices.any { j -> j != i && !profiles[j].optBoolean("archived") &&
+            url.isNotBlank() && ChatUrlPolicy.sameConversation(profiles[j].optString("url"), url) }
+        if (duplicate) { urlInput.error = "Энэ чат өөр профайлд бүртгэлтэй байна"; return }
         if(i>=0) profiles[i]=p else profiles.add(p)
         getSharedPreferences("settings",MODE_PRIVATE).edit().putString("chat_profiles",encode()).apply()
-        refreshSpinner(); Toast.makeText(this,"Профайл хадгаллаа. Идэвхжүүлэх товч дарна уу.",Toast.LENGTH_LONG).show()
+        refreshSpinner(); refreshStatus()
+        Toast.makeText(this,"Профайл хадгаллаа. Ажиллаж буй олон чатны мониторинг дараагийн шалгалтаар шинэчлэгдэнэ.",Toast.LENGTH_LONG).show()
     }
     private fun activate() {
         val i=spinner.selectedItemPosition
@@ -190,7 +194,7 @@ class MainActivity : Activity() {
 
     private fun refreshStatus(){
         val p=getSharedPreferences("settings",MODE_PRIVATE)
-        val activeCount=profiles.count { !it.optBoolean("archived") }
+        val activeCount=profiles.count { !it.optBoolean("archived") && ChatUrlPolicy.isValidChatUrl(it.optString("url")) }
         status.text = "Идэвхтэй чат: " + p.getString("active_chat_name","Тохируулаагүй") +
             "\nХадгалсан идэвхтэй профайл: $activeCount" +
             "\nАрын мониторинг: нэг WebView-ээр ээлжлэн шалгана." +

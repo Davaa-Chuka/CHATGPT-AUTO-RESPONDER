@@ -147,4 +147,32 @@ class ProfileMessageTrackerTest {
         val s = ProfileMessageState("q", "", 1, 1000L, true, true)
         assertFalse(ProfileMessageTracker.shouldAlertOneHour(s, 9999999L))
     }
+
+    @Test fun streamingFirstObservationArmsNextCompletedAnswer() {
+        val streaming = ProfileMessageTracker.observeStreaming(ProfileMessageState(), "3", 4, 1000L)
+        assertEquals(1000L, streaming.state.pendingSinceMs)
+        assertTrue(streaming.state.pendingAutoReplyText.isEmpty())
+        val first = ProfileMessageTracker.observe(streaming.state, "3", "done", 4, 5000L)
+        val second = ProfileMessageTracker.observe(first.state, "3", "done", 4, 8000L)
+        assertEquals(ProfileMessageEvent.ASSISTANT_REPLY, second.event)
+    }
+
+    @Test fun streamingCannotQueuePartialOrPreviouslyQueuedReply() {
+        val old = ProfileMessageState("3", "old answer", 4, baselineReady = true,
+            pendingAutoReplyText = "old answer", assistantCandidateText = "partial")
+        val result = ProfileMessageTracker.observeStreaming(old, "3", 5, 1000L)
+        assertEquals(ProfileMessageEvent.NEW_USER_MESSAGE, result.event)
+        assertTrue(result.state.pendingAutoReplyText.isEmpty())
+        assertTrue(result.state.assistantCandidateText.isEmpty())
+    }
+
+    @Test fun truncatedDomDoesNotRewindUserCountOrQueueReply() {
+        val old = ProfileMessageState("3", "old", 8, 1000L, baselineReady = true,
+            assistantCandidateText = "partial")
+        val truncated = ProfileMessageTracker.observe(old, "earlier", "partial", 3, 2000L)
+        assertEquals(8, truncated.state.lastUserCount)
+        assertEquals("3", truncated.state.lastUserText)
+        assertTrue(truncated.state.pendingAutoReplyText.isEmpty())
+        assertTrue(truncated.state.assistantCandidateText.isEmpty())
+    }
 }

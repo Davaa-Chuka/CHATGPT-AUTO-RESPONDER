@@ -33,7 +33,8 @@ class ChatMonitorService : Service() {
     private var inspecting = false
     private var hydrationChecks = 0
     private var active = false
-    private var lastDiagnostic = ""
+    private var registrySnapshot = ""
+    private var monitorAll = true
     private val loadingRetries = mutableMapOf<String, Int>()
 
     private data class Profile(val name: String, val url: String)
@@ -45,7 +46,9 @@ class ChatMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(9200, ongoingNotification("Чат мониторинг эхэлж байна"))
-        if (intent?.getBooleanExtra("multi_profile_monitor", false) == true) {
+        monitorAll = intent?.getBooleanExtra("multi_profile_monitor", false) == true ||
+            intent?.getStringExtra("chat_url").isNullOrBlank()
+        if (monitorAll) {
             loadRegisteredProfiles()
         } else {
             val url = intent?.getStringExtra("chat_url").orEmpty()
@@ -89,6 +92,7 @@ class ChatMonitorService : Service() {
     private fun loadRegisteredProfiles() {
         profiles.clear()
         val raw = getSharedPreferences("settings", MODE_PRIVATE).getString("chat_profiles", "[]")
+        registrySnapshot = raw.orEmpty()
         try {
             val array = JSONArray(raw)
             for (i in 0 until array.length()) {
@@ -105,12 +109,13 @@ class ChatMonitorService : Service() {
         }
     }
 
-    private fun restoreStates() {
-        states.clear()
+    private fun restoreStates(keepLive: Boolean = false) {
+        if (!keepLive) states.clear()
         val prefs = getSharedPreferences("monitor_state", MODE_PRIVATE)
         val rawStates = prefs.getString("profile_states", "{}") ?: "{}"
         val all = try { JSONObject(rawStates) } catch (_: Exception) { JSONObject() }
         profiles.forEach { p ->
+            if (keepLive && states.containsKey(p.url)) return@forEach
             val o = all.optJSONObject(p.url)
             states[p.url] = if (o != null) {
                 ProfileMessageState(
@@ -133,7 +138,9 @@ class ChatMonitorService : Service() {
     }
 
     private fun persistStates() {
-        val all = JSONObject()
+        val pref = getSharedPreferences("monitor_state", MODE_PRIVATE)
+        val all = try { JSONObject(pref.getString("profile_states", "{}") ?: "{}") }
+            catch (_: Exception) { JSONObject() }
         states.forEach { (url, s) ->
             all.put(url, JSONObject()
                 .put("user", s.lastUserText)
@@ -186,7 +193,25 @@ class ChatMonitorService : Service() {
         ChatUrlPolicy.sameConversation(expectedUrl, actualUrl)
 
     private fun visitCurrentProfile() {
-        if (!active || profiles.isEmpty()) return
+        if (!active) return
+        if (monitorAll) {
+            val raw = getSharedPreferences("settings", MODE_PRIVATE).getString("chat_profiles", "[]").orEmpty()
+            if (raw != registrySnapshot) {
+                val nextUrl = currentProfile()?.url
+                persistStates()
+                loadRegisteredProfiles()
+                states.keys.retainAll(profiles.map { it.url }.toSet())
+                restoreStates(keepLive = true)
+                index = profiles.indexOfFirst { it.url == nextUrl }.coerceAtLeast(0)
+            }
+        }
+        if (profiles.isEmpty()) {
+            getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
+            notifyUser("Мониторинг зогслоо", "Хянах идэвхтэй чат үлдээгүй.")
+            stopSelf()
+            return
+        }
+        alertOverdueProfiles()
         if (index !in profiles.indices) index = 0
         val p = currentProfile() ?: return
         visitId++
@@ -250,6 +275,10 @@ class ChatMonitorService : Service() {
                     return@evaluateJavascript
                 }
                 if (o.optBoolean("streaming")) {
+                    val previous = states[p.url] ?: ProfileMessageState()
+                    val result = ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), System.currentTimeMillis())
+                    states[p.url] = result.state
+                    persistStates()
                     // Do not block other profiles or report normal generation as a DOM failure.
                     moveToNextProfile()
                     return@evaluateJavascript
@@ -314,6 +343,12 @@ class ChatMonitorService : Service() {
         }
 
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        if (monitorAll && prefs.getString("chat_profiles", "[]").orEmpty() != registrySnapshot) {
+            // A profile may have been edited/archived during the current visit.
+            // Rebuild the registry before any further send.
+            moveToNextProfile()
+            return
+        }
         if (!prefs.getBoolean("enabled", false)) {
             states[profile.url] = state.copy(pendingAutoReplyText = "", autoReplyAttempts = 0)
             persistStates()
@@ -458,6 +493,20 @@ class ChatMonitorService : Service() {
             }
             moveToNextProfile()
         }
+    }
+
+    private fun alertOverdueProfiles() {
+        var changed = false
+        val now = System.currentTimeMillis()
+        profiles.forEach { p ->
+            val state = states[p.url] ?: return@forEach
+            if (ProfileMessageTracker.shouldAlertOneHour(state, now)) {
+                states[p.url] = state.copy(oneHourAlerted = true)
+                notifyUser("1 цаг хариу баталгаажаагүй", "${p.name}: нэг цагийн дотор хариу баталгаажаагүй.")
+                changed = true
+            }
+        }
+        if (changed) persistStates()
     }
 
     private fun validVisit(ticket: Long, profile: Profile, view: WebView): Boolean =

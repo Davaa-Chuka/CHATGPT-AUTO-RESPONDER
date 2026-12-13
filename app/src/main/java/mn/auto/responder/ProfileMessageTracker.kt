@@ -33,6 +33,13 @@ object ProfileMessageTracker {
         val user = userText.trim()
         val assistant = assistantText.trim()
 
+        // A truncated or temporarily empty DOM is not a new conversation turn.
+        if (userCount <= 0 || user.isBlank() ||
+            (previous.baselineReady && userCount < previous.lastUserCount)) {
+            return Result(previous.copy(assistantCandidateText = "", pendingAutoReplyText = "", autoReplyAttempts = 0),
+                ProfileMessageEvent.NO_CHANGE)
+        }
+
         if (!previous.baselineReady) {
             return Result(
                 previous.copy(
@@ -143,6 +150,22 @@ object ProfileMessageTracker {
             ),
             ProfileMessageEvent.NO_CHANGE
         )
+    }
+
+    /** Record the new user turn while the assistant is still generating.
+     * Partial assistant text is never a completed response candidate. */
+    fun observeStreaming(previous: ProfileMessageState, userText: String, userCount: Int, nowMs: Long): Result {
+        if (userText.isBlank() || userCount <= 0 ||
+            (previous.baselineReady && userCount < previous.lastUserCount)) {
+            return Result(previous.copy(assistantCandidateText = "", pendingAutoReplyText = "", autoReplyAttempts = 0), ProfileMessageEvent.NO_CHANGE)
+        }
+        if (!previous.baselineReady) {
+            return Result(previous.copy(lastUserText = userText.trim(), lastUserCount = userCount,
+                baselineReady = true, pendingSinceMs = nowMs, assistantCandidateText = ""),
+                ProfileMessageEvent.NEW_USER_MESSAGE)
+        }
+        val result = observe(previous, userText, previous.lastAssistantText, userCount, nowMs)
+        return result.copy(state = result.state.copy(assistantCandidateText = "", pendingAutoReplyText = "", autoReplyAttempts = 0))
     }
 
     /** A process restart invalidates an unsent action: re-checking the chat must create a fresh reply decision. */
