@@ -20,7 +20,7 @@ function fixture(options={}) {
   const send={...visible,disabled:!!options.disabled,innerText:'',getAttribute:k=>k==='data-testid'?'send-button':null,click(){clicks++}};
   const stop={...visible,innerText:'',getAttribute:k=>k==='data-testid'?'stop-button':null};
   const form={querySelectorAll:()=>options.noSend?[]:options.duplicate?[send,send]:[send]};
-  const editor={...visible,tagName:'TEXTAREA',isContentEditable:false,value:options.draft??'',innerText:options.staleText??'',focus(){},closest:()=>form,
+  const editor={...visible,tagName:'TEXTAREA',isContentEditable:false,value:options.draft??'',innerText:options.staleText??'',focus(){},closest:selector=>selector==='form'?form:null,
     dispatchEvent(e){if(options.navigateOnInput && e.type==='input') location.href='https://chatgpt.com/c/other';}};
   const scope={querySelectorAll:s=>s.includes('data-message-author-role')?turns:[]};
   const document={querySelector:s=>s==='main'?scope:s==='#prompt-textarea'?(options.noEditor?null:editor):null,
@@ -44,15 +44,15 @@ function fixture(options={}) {
   return {status:result.status,clicks,draft:editor.value};
 }
 test('eligible completed response clicks send once',()=>assert.deepEqual(fixture(),{status:'clicked',clicks:1,draft:'3'}));
-test('wrong conversation never clicks',()=>assert.equal(fixture({wrongChat:true}).clicks,0));
+test('wrong conversation never clicks',()=>assert.deepEqual(fixture({wrongChat:true}),{status:'conversation_changed',clicks:0,draft:''}));
 test('manual draft is preserved',()=>assert.deepEqual(fixture({draft:'my draft'}),{status:'draft_present',clicks:0,draft:'my draft'}));
-test('streaming never clicks',()=>assert.equal(fixture({streaming:true}).clicks,0));
-test('changed assistant response never clicks',()=>assert.equal(fixture({answer:'changed'}).clicks,0));
-test('new user turn never clicks',()=>assert.equal(fixture({newTurn:true}).clicks,0));
-test('missing composer never clicks',()=>assert.equal(fixture({noEditor:true}).clicks,0));
+test('streaming never clicks',()=>assert.deepEqual(fixture({streaming:true}),{status:'streaming',clicks:0,draft:''}));
+test('changed assistant response never clicks',()=>assert.deepEqual(fixture({answer:'changed'}),{status:'response_changed',clicks:0,draft:''}));
+test('new user turn never clicks',()=>assert.deepEqual(fixture({newTurn:true}),{status:'response_changed',clicks:0,draft:''}));
+test('missing composer never clicks',()=>assert.deepEqual(fixture({noEditor:true}),{status:'no_editor',clicks:0,draft:''}));
 test('disabled or missing send rolls back inserted text',()=>{
   for(const options of [{disabled:true},{noSend:true},{duplicate:true}])
     assert.deepEqual(fixture(options),{status:'safety_check_failed',clicks:0,draft:''});
 });
-test('navigation during input never clicks',()=>assert.equal(fixture({navigateOnInput:true}).clicks,0));
+test('navigation during input never clicks',()=>assert.deepEqual(fixture({navigateOnInput:true}),{status:'safety_check_failed',clicks:0,draft:''}));
 test('textarea draft uses value rather than stale innerText',()=>assert.equal(fixture({staleText:'stale'}).clicks,1));
