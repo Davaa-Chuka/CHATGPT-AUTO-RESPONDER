@@ -9,9 +9,8 @@ const {execFileSync} = require('node:child_process');
 const dir = path.join(__dirname,'../../main/java/mn/auto/responder');
 const helpers = fs.readFileSync(path.join(dir,'ChatDomScript.kt'),'utf8')
   .match(/val helpers = """([\s\S]*?)"""\.trimIndent\(\)/)[1];
-const source = fs.readFileSync(path.join(dir,'ChatMonitorService.kt'),'utf8');
-let body = source.slice(source.indexOf('private fun attemptAutomaticThree'))
-  .match(/val js = """([\s\S]*?)"""/)[1];
+const source = fs.readFileSync(path.join(dir,'ChatSendScript.kt'),'utf8');
+let body = source.match(/fun build\([^]*?\): String = """([\s\S]*?)"""/)[1];
 const url = 'https://chatgpt.com/c/test-chat';
 const bindings = {
   'ChatDomScript.helpers':helpers,
@@ -19,7 +18,7 @@ const bindings = {
   'JSONObject.quote(state.lastUserText)':JSON.stringify('3'),
   'state.lastUserCount':'1',
   'state.lastAssistantCount':'1',
-  'JSONObject.quote(profile.url)':JSON.stringify(url)
+  'JSONObject.quote(profileUrl)':JSON.stringify(url)
 };
 for(const [key,value] of Object.entries(bindings)){
   const token=String.fromCharCode(36,123)+key+'}';
