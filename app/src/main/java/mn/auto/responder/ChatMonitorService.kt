@@ -214,6 +214,7 @@ class ChatMonitorService : Service() {
         alertOverdueProfiles()
         if (index !in profiles.indices) index = 0
         val p = currentProfile() ?: return
+        recordProfileStatus(p.url, "Шалгаж байна")
         visitId++
         visitOpen = true
         inspecting = false
@@ -277,6 +278,7 @@ class ChatMonitorService : Service() {
                     val previous = states[p.url] ?: ProfileMessageState()
                     val result = ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), System.currentTimeMillis())
                     states[p.url] = result.state
+                    recordProfileStatus(p.url, "Хариу хүлээж байна")
                     persistStates()
                     // Do not block other profiles or report normal generation as a DOM failure.
                     moveToNextProfile()
@@ -310,6 +312,11 @@ class ChatMonitorService : Service() {
                     System.currentTimeMillis()
                 )
                 states[p.url] = result.state
+                recordProfileStatus(p.url, when {
+                    result.state.pendingAutoReplyText.isNotBlank() -> "Шинэ хариу илэрсэн"
+                    result.state.pendingSinceMs > 0L -> "Хариу хүлээж байна"
+                    else -> "Шалгалт амжилттай; шинэ хариу алга"
+                })
                 when (result.event) {
                     ProfileMessageEvent.BASELINE -> notifyUser("Чатны эхний төлөв хадгаллаа", "${p.name}: эхний төлөв хадгалагдлаа.")
                     ProfileMessageEvent.NEW_USER_MESSAGE -> notifyUser("Шинэ мессеж илэрлээ", "${p.name}: шинэ хэрэглэгчийн мессеж илэрлээ. Assistant-ийн хариуг хүлээж байна.")
@@ -571,7 +578,16 @@ class ChatMonitorService : Service() {
             .build()
     }
 
+    private fun recordProfileStatus(url: String, label: String) {
+        if (url.isBlank()) return
+        val prefs = getSharedPreferences("monitor_status", MODE_PRIVATE)
+        val reports = try { JSONObject(prefs.getString("reports", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        reports.put(url, JSONObject().put("status", label).put("time", System.currentTimeMillis()))
+        prefs.edit().putString("reports", reports.toString()).apply()
+    }
+
     private fun notifyUser(title: String, message: String, profileKey: String = currentProfile()?.url.orEmpty()) {
+        recordProfileStatus(profileKey, title)
         // Preserve separate notifications for different chats and event types.
         StatusNotifications.show(this, title, message, 9300 + ((title + "|" + profileKey).hashCode() and 0x3ffff))
     }

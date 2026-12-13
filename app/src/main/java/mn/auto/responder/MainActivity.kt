@@ -66,27 +66,22 @@ class MainActivity : Activity() {
             }
         })
         root.addView(Button(this).apply {
-            text="АРЫН МОНИТОРИНГ ЭХЛҮҮЛЭХ"
+            text="БҮХ ЧАТНЫ МОНИТОРИНГ ЭХЛҮҮЛЭХ"
             setOnClickListener {
-                val i=spinner.selectedItemPosition
-                if(i !in profiles.indices || profiles[i].optBoolean("archived")) {
-                    Toast.makeText(this@MainActivity,"Идэвхтэй чат сонгоно уу.",Toast.LENGTH_SHORT).show()
+                if (profiles.none { !it.optBoolean("archived") && ChatUrlPolicy.isValidChatUrl(it.optString("url")) }) {
+                    Toast.makeText(this@MainActivity,"Эхлээд нэг буюу хэд хэдэн чатны холбоос хадгална уу.",Toast.LENGTH_LONG).show()
                 } else {
-                    val p=profiles[i]
-                    val url=p.optString("url")
-                    if(url.isBlank()) Toast.makeText(this@MainActivity,"Эхлээд ChatGPT URL хадгална уу.",Toast.LENGTH_SHORT).show()
-                    else {
-                        prefs.edit().putBoolean("monitor_enabled", true).apply()
-                        val serviceIntent=Intent(this@MainActivity,ChatMonitorService::class.java)
-                        serviceIntent.putExtra("multi_profile_monitor",true)
-                        try {
-                            if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent) else startService(serviceIntent)
-                            Toast.makeText(this@MainActivity,"Арын мониторинг эхлүүлэх хүсэлт илгээлээ. Мэдэгдлээр төлөвийг шалгана уу.",Toast.LENGTH_LONG).show()
-                        } catch(e:Exception) {
-                            prefs.edit().putBoolean("monitor_enabled", false).apply()
-                            Toast.makeText(this@MainActivity,"Мониторинг эхэлсэнгүй: ${e.message}",Toast.LENGTH_LONG).show()
-                        }
+                    prefs.edit().putBoolean("monitor_enabled", true).apply()
+                    val serviceIntent=Intent(this@MainActivity,ChatMonitorService::class.java)
+                    serviceIntent.putExtra("multi_profile_monitor",true)
+                    try {
+                        if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                        Toast.makeText(this@MainActivity,"Бүх бүртгэлтэй чатны мониторинг эхлүүлэх хүсэлт илгээлээ.",Toast.LENGTH_LONG).show()
+                    } catch(e:Exception) {
+                        prefs.edit().putBoolean("monitor_enabled", false).apply()
+                        Toast.makeText(this@MainActivity,"Мониторинг эхэлсэнгүй: ${e.message}",Toast.LENGTH_LONG).show()
                     }
+                    refreshStatus()
                 }
             }
         })
@@ -114,6 +109,7 @@ class MainActivity : Activity() {
             refreshStatus()
         }
         status=TextView(this).apply { textSize=14f; setPadding(0,12,0,12) }; root.addView(status)
+        root.addView(Button(this).apply { text="ЧАТ БҮРИЙН ТӨЛӨВ ШИНЭЧЛЭХ"; setOnClickListener { refreshStatus() } })
         root.addView(Button(this).apply {
             text="МЭДЭГДЭЛ ЗӨВШӨӨРӨХ / ШАЛГАХ"
             setOnClickListener { enableStatusNotifications() }
@@ -164,9 +160,14 @@ class MainActivity : Activity() {
     private fun archive() {
         val i=spinner.selectedItemPosition; if(i !in profiles.indices)return
         val active=getSharedPreferences("settings",MODE_PRIVATE).getString("active_chat_name","")
-        if(profiles[i].optString("name")==active){Toast.makeText(this,"Эхлээд өөр чат идэвхжүүлнэ үү.",Toast.LENGTH_LONG).show();return}
         profiles[i].put("archived",true)
-        getSharedPreferences("settings",MODE_PRIVATE).edit().putString("chat_profiles",encode()).apply(); refreshSpinner()
+        val editor = getSharedPreferences("settings",MODE_PRIVATE).edit().putString("chat_profiles",encode())
+        if (profiles[i].optString("name")==active) {
+            val next = profiles.firstOrNull { !it.optBoolean("archived") && ChatUrlPolicy.isValidChatUrl(it.optString("url")) }
+            editor.putString("active_chat_name", next?.optString("name").orEmpty())
+        }
+        editor.apply()
+        refreshSpinner(); refreshStatus()
     }
     override fun onResume(){super.onResume();if(::status.isInitialized)refreshStatus()}
     private fun enableStatusNotifications() {
@@ -195,10 +196,23 @@ class MainActivity : Activity() {
     private fun refreshStatus(){
         val p=getSharedPreferences("settings",MODE_PRIVATE)
         val activeCount=profiles.count { !it.optBoolean("archived") && ChatUrlPolicy.isValidChatUrl(it.optString("url")) }
-        status.text = "Идэвхтэй чат: " + p.getString("active_chat_name","Тохируулаагүй") +
+        val reports = try {
+            JSONObject(getSharedPreferences("monitor_status", MODE_PRIVATE).getString("reports", "{}") ?: "{}")
+        } catch (_: Exception) { JSONObject() }
+        val requested = p.getBoolean("monitor_enabled", false)
+        val now = System.currentTimeMillis()
+        val lines = profiles.filter { !it.optBoolean("archived") && ChatUrlPolicy.isValidChatUrl(it.optString("url")) }.map { profile ->
+            val report = reports.optJSONObject(profile.optString("url"))
+            val label = report?.optString("status").orEmpty().ifBlank { "Хараахан шалгаагүй" }
+            val age = now - (report?.optLong("time") ?: 0L)
+            val suffix = if (!requested) " (мониторинг зогссон)" else if (report == null || age > 120000L) " (шинэ баталгаа алга)" else ""
+            "• " + profile.optString("name") + ": " + label + suffix
+        }
+        status.text = "Сонгосон чат: " + p.getString("active_chat_name","Тохируулаагүй") +
             "\nХадгалсан идэвхтэй профайл: $activeCount" +
             "\nАрын мониторинг: нэг WebView-ээр ээлжлэн шалгана." +
             "\nAUTO 3: " + (if (p.getBoolean("enabled", false)) "АСААЛТТАЙ" else "УНТРААЛТТАЙ") +
-            "\nAPK татах болон хүний оролцоо шаардсан хүсэлтийг алгасна."
+            "\nAPK татах болон хүний оролцоо шаардсан хүсэлтийг алгасна." +
+            "\n\nЧАТ БҮРИЙН СҮҮЛЧИЙН ТӨЛӨВ\n" + lines.joinToString("\n")
     }
 }

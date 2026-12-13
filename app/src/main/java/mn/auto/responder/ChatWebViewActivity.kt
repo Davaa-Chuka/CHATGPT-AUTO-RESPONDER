@@ -89,17 +89,16 @@ class ChatWebViewActivity : Activity() {
             }
         })
         root.addView(Button(this).apply {
-            text = "МОНИТОРИНГ ЭХЛҮҮЛЭХ / ЗОГСООХ"
+            text = "БҮХ ЧАТНЫ МОНИТОРИНГ ЭХЛҮҮЛЭХ / ЗОГСООХ"
             setOnClickListener {
-                monitoring = !monitoring
+                monitoring = !getSharedPreferences("settings", MODE_PRIVATE).getBoolean("monitor_enabled", false)
                 if (monitoring) {
                     getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", true).apply()
                     val serviceIntent = Intent(this@ChatWebViewActivity, ChatMonitorService::class.java)
-                    serviceIntent.putExtra("chat_url", registeredUrl)
-                    serviceIntent.putExtra("chat_name", chatName)
+                    serviceIntent.putExtra("multi_profile_monitor", true)
                     try {
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
-                        status.append("\nАрын мониторингийн үйлчилгээ эхлүүлэх хүсэлт илгээлээ.")
+                        status.append("\nБүртгэсэн бүх чатны мониторинг эхлүүлэх хүсэлт илгээлээ.")
                     } catch (e: Exception) {
                         monitoring = false
                         getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
