@@ -16,7 +16,9 @@ const bindings = {
   'ChatDomScript.helpers':helpers,
   'JSONObject.quote(assistantText)':JSON.stringify('done'),
   'JSONObject.quote(state.lastUserText)':JSON.stringify('3'),
-  'state.lastUserCount':'1',
+  'JSONObject.quote(state.lastUserKey)':JSON.stringify(''),
+    'JSONObject.quote(state.lastAssistantKey)':JSON.stringify(''),
+    'state.lastUserCount':'1',
   'state.lastAssistantCount':'1',
   'JSONObject.quote(profileUrl)':JSON.stringify(url)
 };

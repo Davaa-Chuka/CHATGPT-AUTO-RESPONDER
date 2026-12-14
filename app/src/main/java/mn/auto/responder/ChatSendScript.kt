@@ -18,12 +18,19 @@ object ChatSendScript {
           const readDraft=e=>(e.tagName==='TEXTAREA'?e.value:e.innerText||e.textContent||'').trim();
           const draft=readDraft(editor);
           if(draft.length>0) return JSON.stringify({status:'draft_present'});
+          const expectedUserKey=${JSONObject.quote(state.lastUserKey)};
+          const expectedAssistantKey=${JSONObject.quote(state.lastAssistantKey)};
+          const identityMatches=t=>expectedUserKey||expectedAssistantKey?
+            !!expectedUserKey && !!expectedAssistantKey &&
+            turnKey(t.users[t.users.length-1])===expectedUserKey &&
+            turnKey(t.assistants[t.assistants.length-1])===expectedAssistantKey:
+            t.users.length===${state.lastUserCount} &&
+            (${state.lastAssistantCount}<0 || t.assistants.length===${state.lastAssistantCount});
           const turns=readTurns();
           const latestText=messageText(turns.assistants[turns.assistants.length-1]);
           const lastUser=norm(turns.users[turns.users.length-1]);
           if(turns.lastRole!=='assistant' || latestText!==${JSONObject.quote(assistantText)} ||
-             lastUser!==${JSONObject.quote(state.lastUserText)} || turns.users.length!==${state.lastUserCount} ||
-             (${state.lastAssistantCount}>=0 && turns.assistants.length!==${state.lastAssistantCount}))
+             lastUser!==${JSONObject.quote(state.lastUserText)} || !identityMatches(turns))
             return JSON.stringify({status:'response_changed'});
           // No timer: revalidate the current URL, composer and streaming state,
           // populate the composer, and click in one synchronous JS task.
@@ -64,8 +71,7 @@ object ChatSendScript {
           const currentSend=sendCandidates.length===1?sendCandidates[0]:null;
           const finalTurns=readTurns();
           const sameFinalResponse=finalTurns.lastRole==='assistant' &&
-            finalTurns.users.length===${state.lastUserCount} &&
-            (${state.lastAssistantCount}<0 || finalTurns.assistants.length===${state.lastAssistantCount}) &&
+            identityMatches(finalTurns) &&
             norm(finalTurns.users[finalTurns.users.length-1])===${JSONObject.quote(state.lastUserText)} &&
             messageText(finalTurns.assistants[finalTurns.assistants.length-1])===${JSONObject.quote(assistantText)};
           if(location.href!==currentUrl.href || !sameFinalResponse ||

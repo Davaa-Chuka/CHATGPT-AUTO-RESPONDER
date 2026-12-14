@@ -10,6 +10,7 @@ object ChatDomScript {
         const messageText=e=>e?norm(e)+[...e.querySelectorAll('a[href]')].map(a=>' '+a.href).join(''):'';
         const visible=e=>e.isConnected && e.getClientRects().length>0 &&
           !e.closest('[aria-hidden="true"],[hidden]');
+        const turnKey=e=>e?.closest('[data-turn-key]')?.getAttribute?.('data-turn-key')||'';
         const roots=[
           {selector:'[data-message-author-role="user"],[data-message-author-role="assistant"]',role:e=>e.getAttribute('data-message-author-role')},
           {selector:'[data-turn="user"],[data-turn="assistant"]',role:e=>e.getAttribute('data-turn')},
@@ -25,9 +26,9 @@ object ChatDomScript {
             const users=outer.filter(e=>candidate.role(e)==='user');
             const assistants=outer.filter(e=>candidate.role(e)==='assistant');
             if(users.length && (assistants.length || outer.length===1))
-              matches.push({users,assistants,lastRole:candidate.role(outer[outer.length-1]),source:candidate.selector});
+              matches.push({users,assistants,ordered:outer,lastRole:candidate.role(outer[outer.length-1]),source:candidate.selector});
           }
-          const empty={users:[],assistants:[],lastRole:'',source:''};
+          const empty={users:[],assistants:[],ordered:[],lastRole:'',source:''};
           const complete=matches.filter(m=>m.assistants.length>0);
           const best=complete[0]||matches[0];
           if(!best) return empty;

@@ -131,7 +131,10 @@ class ChatMonitorService : Service() {
                     assistantCandidateText = o.optString("assistant_candidate"),
                     lastAssistantCount = o.optInt("assistant_count", -1),
                     assistantCandidateCount = o.optInt("assistant_candidate_count", -1),
-                    autoReplyDueSinceMs = o.optLong("auto_reply_due_since")
+                    autoReplyDueSinceMs = o.optLong("auto_reply_due_since"),
+                    lastUserKey = o.optString("last_user_key"),
+                    lastAssistantKey = o.optString("last_assistant_key"),
+                    assistantCandidateKey = o.optString("assistant_candidate_key")
                 )
             } else ProfileMessageState()
             // Never replay a queued send after Android kills/restarts the service.
@@ -158,7 +161,10 @@ class ChatMonitorService : Service() {
                 .put("assistant_candidate", s.assistantCandidateText)
                 .put("assistant_count", s.lastAssistantCount)
                 .put("assistant_candidate_count", s.assistantCandidateCount)
-                .put("auto_reply_due_since", s.autoReplyDueSinceMs))
+                .put("auto_reply_due_since", s.autoReplyDueSinceMs)
+                .put("last_user_key", s.lastUserKey)
+                .put("last_assistant_key", s.lastAssistantKey)
+                .put("assistant_candidate_key", s.assistantCandidateKey))
         }
         val editor = pref.edit().putString("profile_states", all.toString())
         return if (durable) editor.commit() else { editor.apply(); true }
@@ -244,7 +250,7 @@ class ChatMonitorService : Service() {
         val ticket = visitId
         val js = """(function(){
           ${ChatDomScript.helpers}
-          const {users,assistants,lastRole,source}=readTurns();
+          const {users,assistants,ordered,lastRole,source}=readTurns();
           const mainText=norm(document.querySelector('main'));
           const bodyText=norm(document.body);
           const loading=/loading chatgpt conversation/i.test(mainText+' '+bodyText);
@@ -260,6 +266,7 @@ class ChatMonitorService : Service() {
             assistant:messageText(assistants[assistants.length-1]),
             lastRole:lastRole,
             source:source,
+            userKeys:users.map(turnKey), assistantKeys:assistants.map(turnKey), order:ordered.map(turnKey),
             loading:loading,
             mainText:mainText.slice(-900),
             streaming:streaming,
@@ -302,7 +309,12 @@ class ChatMonitorService : Service() {
                 }
                 if (!loading && (o.optBoolean("streaming") || o.optString("lastRole") == "user")) {
                     val previous = states[p.url] ?: ProfileMessageState()
-                    val result = ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), System.currentTimeMillis())
+                    val result = observeWindow(previous, o, true)
+                    if (result == null) {
+                        recordProfileStatus(p.url, "DOM түлхүүрийн үргэлжлэл баталгаагүй; $counts")
+                        moveToNextProfile()
+                        return@evaluateJavascript
+                    }
                     states[p.url] = result.state
                     recordProfileStatus(p.url, "Хариу хүлээж байна; $counts")
                     persistStates()
@@ -332,18 +344,16 @@ class ChatMonitorService : Service() {
                 }
 
                 val old = states[p.url] ?: ProfileMessageState()
-                val result = ProfileMessageTracker.observe(
-                    old,
-                    o.optString("user"),
-                    o.optString("assistant"),
-                    o.optInt("users"),
-                    System.currentTimeMillis(),
-                    o.optInt("assistants", -1)
-                )
+                val result = observeWindow(old, o, false)
+                if (result == null) {
+                    recordProfileStatus(p.url, "DOM түлхүүрийн үргэлжлэл баталгаагүй; $counts")
+                    moveToNextProfile()
+                    return@evaluateJavascript
+                }
                 states[p.url] = result.state
                 recordProfileStatus(p.url, when {
                     !getSharedPreferences("settings", MODE_PRIVATE).getBoolean("enabled", false) -> "AUTO унтраалттай; $counts"
-                    old.baselineReady && (o.optInt("users") < old.lastUserCount ||
+                    old.lastUserKey.isBlank() && result.state.lastUserKey.isBlank() && old.baselineReady && (o.optInt("users") < old.lastUserCount ||
                         (old.lastAssistantCount >= 0 && o.optInt("assistants") < old.lastAssistantCount)) -> "DOM хэсэгчлэн харагдаж байна; $counts"
                     result.state.pendingAutoReplyText.isNotBlank() -> "Шинэ хариу илэрсэн; $counts"
                     result.event == ProfileMessageEvent.BASELINE -> "Эхний төлөв; шинэ хариу хүлээнэ; $counts"
@@ -377,6 +387,25 @@ class ChatMonitorService : Service() {
                 moveToNextProfile()
             }
         }
+    }
+
+    private fun keys(o: JSONObject, name: String): List<String> {
+        val a = o.optJSONArray(name) ?: return emptyList()
+        return (0 until a.length()).map { a.optString(it) }
+    }
+
+    private fun observeWindow(previous: ProfileMessageState, o: JSONObject, streaming: Boolean): ProfileMessageTracker.Result? {
+        val users = keys(o, "userKeys")
+        val assistants = keys(o, "assistantKeys")
+        val order = keys(o, "order")
+        val now = System.currentTimeMillis()
+        if (previous.lastUserKey.isNotBlank() || (users + assistants).any { it.isNotBlank() }) {
+            return TurnWindowTracker.observe(previous, o.optString("user"), o.optString("assistant"),
+                users, assistants, order, streaming, now)
+        }
+        return if (streaming) ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), now)
+        else ProfileMessageTracker.observe(previous, o.optString("user"), o.optString("assistant"),
+            o.optInt("users"), now, o.optInt("assistants", -1))
     }
 
     private fun attemptAutomaticThree(profile: Profile, view: WebView) {
@@ -471,21 +500,26 @@ class ChatMonitorService : Service() {
         if (!validVisit(ticket, profile, view)) return
         val js = """(function(){
           ${ChatDomScript.helpers}
-          const {users}=readTurns();
-          return JSON.stringify({count:users.length,text:norm(users[users.length-1])});
+          const {users,assistants,ordered}=readTurns();
+          return JSON.stringify({users:users.length,user:norm(users[users.length-1]),
+            userKeys:users.map(turnKey),assistantKeys:assistants.map(turnKey),order:ordered.map(turnKey)});
         })()"""
         view.evaluateJavascript(js) { raw ->
             if (!validVisit(ticket, profile, view)) return@evaluateJavascript
             val result = try { JSONObject(decode(raw)) } catch (_: Exception) { JSONObject() }
-            val latest = result.optString("text").trim()
-            val currentUserCount = result.optInt("count")
-            if (latest == "3" && currentUserCount == previousUserCount + 1) {
-                val state = states[profile.url] ?: ProfileMessageState()
-                val echo = ProfileMessageTracker.observeStreaming(state, latest, currentUserCount, System.currentTimeMillis())
+            val latest = result.optString("user").trim()
+            val currentUserCount = result.optInt("users")
+            val state = states[profile.url] ?: ProfileMessageState()
+            val echo = observeWindow(state, result, true)
+            val confirmed = if (state.lastUserKey.isNotBlank())
+                echo != null && echo.state.lastUserKey != state.lastUserKey &&
+                    echo.state.lastUserCount == previousUserCount + 1
+                else currentUserCount == previousUserCount + 1
+            if (latest == "3" && confirmed && echo != null) {
                 states[profile.url] = echo.state
                 persistStates()
                 notifyUser("Автомат 3 баталгаажлаа", "${profile.name}: хэрэглэгчийн 3 мессеж чатанд бүртгэгдлээ.")
-            } else if (check < 3 && currentUserCount <= previousUserCount) {
+            } else if (check < 3 && (state.lastUserKey.isNotBlank() || currentUserCount <= previousUserCount)) {
                 // Read only: a slow DOM update is not a reason to click Send again.
                 handler.postDelayed({
                     if (validVisit(ticket, profile, view)) verifyAutomaticThree(profile, view, previousUserCount, check + 1)

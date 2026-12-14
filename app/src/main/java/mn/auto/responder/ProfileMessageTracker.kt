@@ -17,7 +17,10 @@ data class ProfileMessageState(
     val assistantCandidateText: String = "",
     val lastAssistantCount: Int = -1,
     val assistantCandidateCount: Int = -1,
-    val autoReplyDueSinceMs: Long = 0L
+    val autoReplyDueSinceMs: Long = 0L,
+    val lastUserKey: String = "",
+    val lastAssistantKey: String = "",
+    val assistantCandidateKey: String = ""
 )
 
 enum class ProfileMessageEvent { BASELINE, NEW_USER_MESSAGE, ASSISTANT_REPLY, NO_CHANGE }
