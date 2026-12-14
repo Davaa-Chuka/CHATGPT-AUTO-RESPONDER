@@ -110,7 +110,12 @@ object MessageReplyPolicy {
             return false
         }
 
+        // An explicit statement that installation is unnecessary is not an install request.
+        // Actual APK URLs, download labels, blockers and other requests were checked separately.
         val normalizedMessage = message.lowercase()
+            .replace("apk суулгах шаардлагагүй", "")
+            .replace("apk суулгах хэрэггүй", "")
+            .replace("apk суулгах шаардлага байхгүй", "")
         if (humanActionPhrases.any { normalizedMessage.contains(it) }) return false
 
         return true

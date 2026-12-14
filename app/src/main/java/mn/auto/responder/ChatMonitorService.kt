@@ -442,7 +442,7 @@ class ChatMonitorService : Service() {
                     if (validVisit(ticket, profile, view)) verifyAutomaticThree(profile, view, state.lastUserCount)
                 }, 1500L)
             } else if (status !in setOf("streaming", "no_editor", "draft_present", "response_changed",
-                    "conversation_changed", "safety_check_failed")) {
+                    "conversation_changed", "safety_check_failed", "editor_input_failed")) {
                 notifyUser("3 илгээлт баталгаажаагүй", "${profile.name}: үйлдлийн үр дүн тодорхойгүй. Давхар илгээхгүй.")
                 moveToNextProfile()
             } else if (status in setOf("draft_present", "response_changed", "conversation_changed")) {

@@ -76,4 +76,12 @@ class MessageReplyPolicyTest {
         assertTrue(MessageReplyPolicy.hasBlockingNotice("You’ve reached   your limit"))
         assertFalse(MessageReplyPolicy.hasBlockingNotice("Build complete"))
     }
+
+    @Test fun explicitNoInstallNeededDoesNotBlockOrdinaryProgress() {
+        assertTrue(MessageReplyPolicy.shouldSendAutomaticThree("Тест үргэлжилж байна. Одоохондоо APK суулгах шаардлагагүй."))
+        assertTrue(MessageReplyPolicy.shouldSendAutomaticThree("Одоо APK суулгах хэрэггүй."))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("APK суулгах шаардлагагүй. https://example.com/app.apk"))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("APK суулгах хэрэггүй. Дэлгэцийн зураг илгээнэ үү."))
+        assertFalse(MessageReplyPolicy.shouldSendAutomaticThree("APK суулгах шаардлагагүй. Таны зөвшөөрөл шаардлагатай."))
+    }
 }

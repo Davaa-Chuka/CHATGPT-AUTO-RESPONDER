@@ -38,7 +38,12 @@ object ChatSendScript {
              normalizedPath(currentUrl)!==normalizedPath(expectedUrl))
             return JSON.stringify({status:'conversation_changed'});
           editor.focus();
-          if(editor.isContentEditable){ editor.textContent='3'; }
+          if(editor.isContentEditable && !legacyEditor){
+            // ProseMirror needs a real editing transaction, not a raw textContent mutation.
+            if(typeof document.execCommand!=='function' || !document.execCommand('insertText',false,'3'))
+              return JSON.stringify({status:'editor_input_failed'});
+          }
+          else if(editor.isContentEditable){ editor.textContent='3'; }
           else {
             const proto=Object.getPrototypeOf(editor);
             const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
@@ -69,7 +74,11 @@ object ChatSendScript {
             // The composer was empty before this task, so remove only the text
             // inserted by this task if the final safety check fails.
             if(editor.isConnected && currentDraft==='3'){
-              if(editor.isContentEditable) editor.textContent='';
+              if(editor.isContentEditable && !legacyEditor){
+                if(!document.execCommand('undo',false,null) || readDraft(editor)!=='')
+                  return JSON.stringify({status:'draft_cleanup_failed'});
+              }
+              else if(editor.isContentEditable) editor.textContent='';
               else {
                 const proto=Object.getPrototypeOf(editor);
                 const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;

@@ -29,12 +29,13 @@ assert.ok(!body.includes(String.fromCharCode(36,123)));
 function fixture(options={}){
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'chat-browser-'));
   try{
-    const html='<!doctype html><meta charset="utf-8"><main><div data-message-author-role="user">3</div><div data-message-author-role="assistant">done</div></main><form>'+
-      (options.editable?'<div id="prompt-textarea" contenteditable="true" style="min-height:24px">'+(options.draft||'')+'</div>':'<textarea id="prompt-textarea">'+(options.draft||'')+'</textarea>')+
-      '<button type="button" data-testid="send-button" '+(options.disabled?'disabled':'')+'>Send</button></form>'+
+    const html='<!doctype html><meta charset="utf-8">'+
+      (options.modern?'<main><div class="group/user-message flex">3</div><div data-chatgpt-assistant-response data-final-response><div data-response-body>done</div></div></main><div data-composer-body>':'<main><div data-message-author-role="user">3</div><div data-message-author-role="assistant">done</div></main><form>')+
+      (options.modern?'<div class="ProseMirror" data-composer-markdown role="textbox" contenteditable="true" style="min-height:24px">'+(options.draft||'')+'</div>':options.editable?'<div id="prompt-textarea" contenteditable="true" style="min-height:24px">'+(options.draft||'')+'</div>':'<textarea id="prompt-textarea">'+(options.draft||'')+'</textarea>')+
+      '<button type="button" '+(options.modern?'aria-label="Send prompt"':'data-testid="send-button"')+' '+(options.disabled?'disabled':'')+'>Send</button>'+(options.modern?'<button aria-label="Start Voice">Voice</button></div>':'</form>')+
       (options.streaming?'<button data-testid="stop-button">Stop</button>':'')+
       '<pre id="result"></pre><script>'+
-      'let clicks=0;const editor=document.querySelector("#prompt-textarea");const button=document.querySelector("[data-testid=send-button]");'+
+      'let clicks=0;const editor=document.querySelector("#prompt-textarea,[data-composer-markdown]");const button=document.querySelector("[data-testid=send-button],[aria-label=\\\"Send prompt\\\"]");'+
       'button.addEventListener("click",()=>{clicks++});'+
       (options.enableOnInput?'button.disabled=true;editor.addEventListener("input",()=>{button.disabled=false});':'')+
       // Supply only the fixture URL, keeping native URL parsing, DOM and events.
@@ -58,3 +59,7 @@ test('real disabled button rolls back input',()=>assert.deepEqual(fixture({disab
 test('real manual draft stays unchanged',()=>assert.deepEqual(fixture({editable:true,draft:'manual draft'}),{status:'draft_present',clicks:0,draft:'manual draft'}));
 test('real DOM streaming prevents send',()=>assert.deepEqual(fixture({streaming:true}),{status:'streaming',clicks:0,draft:''}));
 test('wrong fixture URL prevents send',()=>assert.deepEqual(fixture({wrongChat:true}),{status:'conversation_changed',clicks:0,draft:''}));
+
+test('modern observed DOM and editable composer send exactly once',()=>assert.deepEqual(fixture({modern:true,enableOnInput:true}),{status:'clicked',clicks:1,draft:'3'}));
+test('modern manual draft is preserved',()=>assert.deepEqual(fixture({modern:true,draft:'manual draft'}),{status:'draft_present',clicks:0,draft:'manual draft'}));
+test('modern disabled send undoes its own insertion',()=>assert.deepEqual(fixture({modern:true,disabled:true}),{status:'safety_check_failed',clicks:0,draft:''}));
