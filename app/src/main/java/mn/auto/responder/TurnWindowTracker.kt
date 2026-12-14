@@ -6,6 +6,30 @@ package mn.auto.responder
  * A disconnected window cannot authorize a send.
  */
 object TurnWindowTracker {
+    /** Structural diagnostics only: never expose raw conversation identifiers. */
+    fun failureReason(previous: ProfileMessageState, userKeys: List<String>,
+                      assistantKeys: List<String>, order: List<String>): String {
+        val all = userKeys + assistantKeys
+        return when {
+            userKeys.isEmpty() -> "no_users"
+            all.any { it.isBlank() } -> "missing_keys=" + all.count { it.isBlank() }
+            all.toSet().size != all.size -> "duplicate_keys=" + (all.size - all.toSet().size)
+            order.size != all.size || order.toSet() != all.toSet() ||
+                order.filter { it in userKeys } != userKeys ||
+                order.filter { it in assistantKeys } != assistantKeys -> "order_mismatch"
+            previous.lastUserKey.isNotBlank() && previous.lastUserKey !in userKeys &&
+                previous.lastAssistantKey !in assistantKeys -> "anchor_missing"
+            else -> "turn_relationship_unverified"
+        }
+    }
+
+    /** Upgrade old unqualified keys only through a fresh, non-sending baseline. */
+    fun migrateKeys(previous: ProfileMessageState, keys: List<String>): ProfileMessageState =
+        if (previous.lastUserKey.isNotBlank() && !previous.lastUserKey.startsWith("v2:") &&
+            keys.isNotEmpty() && keys.all { it.startsWith("v2:") })
+            previous.copy(lastUserKey = "", lastAssistantKey = "", assistantCandidateKey = "")
+        else previous
+
     fun observe(
         previous: ProfileMessageState, userText: String, assistantText: String,
         userKeys: List<String>, assistantKeys: List<String>, order: List<String>,

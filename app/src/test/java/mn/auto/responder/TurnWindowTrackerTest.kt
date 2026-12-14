@@ -47,4 +47,24 @@ class TurnWindowTrackerTest {
         assertEquals(2,next.state.lastUserCount)
         assertEquals("u2",next.state.lastUserKey)
     }
+
+    @Test fun oldKeyMigrationNeverReplaysCompletedResponse() {
+        val old = ProfileMessageState("3","old",50,baselineReady=true,lastAssistantCount=50,
+            lastUserKey="old-u",lastAssistantKey="old-a")
+        val u="v2:user:data-content-search-unit-key:u1"
+        val a="v2:assistant:data-content-search-unit-key:a1"
+        val migrated=TurnWindowTracker.migrateKeys(old,listOf(u,a))
+        val result=observe(migrated,listOf(u),listOf(a),listOf(u,a))!!
+        assertEquals(ProfileMessageEvent.BASELINE,result.event)
+        assertTrue(result.state.pendingAutoReplyText.isEmpty())
+        assertEquals(u,result.state.lastUserKey)
+    }
+
+    @Test fun failureReasonsDistinguishMissingDuplicateAndDisconnectedKeys() {
+        val old=ProfileMessageState(lastUserKey="u1",lastAssistantKey="a1")
+        assertEquals("missing_keys=1",TurnWindowTracker.failureReason(old,listOf(""),listOf("a2"),listOf("","a2")))
+        assertEquals("duplicate_keys=1",TurnWindowTracker.failureReason(old,listOf("x"),listOf("x"),listOf("x","x")))
+        assertEquals("anchor_missing",TurnWindowTracker.failureReason(old,listOf("u2"),listOf("a2"),listOf("u2","a2")))
+        assertEquals("order_mismatch",TurnWindowTracker.failureReason(old,listOf("u1"),listOf("a1"),listOf("u1")))
+    }
 }

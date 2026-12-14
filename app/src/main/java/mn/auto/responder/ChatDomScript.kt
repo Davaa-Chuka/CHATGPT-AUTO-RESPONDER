@@ -10,7 +10,21 @@ object ChatDomScript {
         const messageText=e=>e?norm(e)+[...e.querySelectorAll('a[href]')].map(a=>' '+a.href).join(''):'';
         const visible=e=>e.isConnected && e.getClientRects().length>0 &&
           !e.closest('[aria-hidden="true"],[hidden]');
-        const turnKey=e=>e?.closest('[data-turn-key]')?.getAttribute?.('data-turn-key')||'';
+        const turnKey=e=>{
+          if(!e) return '';
+          const role=e.getAttribute('data-message-author-role')||e.getAttribute('data-turn')||
+            (e.getAttribute('data-testid')==='user-message'?'user':e.getAttribute('data-testid')==='assistant-message'?'assistant':
+            (e.getAttribute('data-chatgpt-assistant-response')!==null?'assistant':
+              (e.getAttribute('class')||'').split(/\s+/).includes('group/user-message')?'user':''));
+          if(role!=='user' && role!=='assistant') return '';
+          // Prefer the explicit content unit. A shared parent turn identifier
+          // alone cannot distinguish a user and an assistant message.
+          for(const attr of ['data-content-search-unit-key','data-message-id','data-turn-key']){
+            const value=e.closest('['+attr+']')?.getAttribute?.(attr)?.trim();
+            if(value) return 'v2:'+role+':'+attr+':'+value;
+          }
+          return '';
+        };
         const roots=[
           {selector:'[data-message-author-role="user"],[data-message-author-role="assistant"]',role:e=>e.getAttribute('data-message-author-role')},
           {selector:'[data-turn="user"],[data-turn="assistant"]',role:e=>e.getAttribute('data-turn')},

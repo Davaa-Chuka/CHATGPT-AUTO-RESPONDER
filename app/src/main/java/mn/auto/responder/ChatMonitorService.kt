@@ -311,7 +311,7 @@ class ChatMonitorService : Service() {
                     val previous = states[p.url] ?: ProfileMessageState()
                     val result = observeWindow(previous, o, true)
                     if (result == null) {
-                        recordProfileStatus(p.url, "DOM түлхүүрийн үргэлжлэл баталгаагүй; $counts")
+                        recordProfileStatus(p.url, "DOM түлхүүр баталгаагүй; " + windowFailureReason(previous, o) + "; $counts")
                         moveToNextProfile()
                         return@evaluateJavascript
                     }
@@ -346,7 +346,7 @@ class ChatMonitorService : Service() {
                 val old = states[p.url] ?: ProfileMessageState()
                 val result = observeWindow(old, o, false)
                 if (result == null) {
-                    recordProfileStatus(p.url, "DOM түлхүүрийн үргэлжлэл баталгаагүй; $counts")
+                    recordProfileStatus(p.url, "DOM түлхүүр баталгаагүй; " + windowFailureReason(old, o) + "; $counts")
                     moveToNextProfile()
                     return@evaluateJavascript
                 }
@@ -394,13 +394,17 @@ class ChatMonitorService : Service() {
         return (0 until a.length()).map { a.optString(it) }
     }
 
+    private fun windowFailureReason(previous: ProfileMessageState, o: JSONObject): String =
+        TurnWindowTracker.failureReason(previous, keys(o, "userKeys"),
+            keys(o, "assistantKeys"), keys(o, "order"))
+
     private fun observeWindow(previous: ProfileMessageState, o: JSONObject, streaming: Boolean): ProfileMessageTracker.Result? {
         val users = keys(o, "userKeys")
         val assistants = keys(o, "assistantKeys")
         val order = keys(o, "order")
         val now = System.currentTimeMillis()
         if (previous.lastUserKey.isNotBlank() || (users + assistants).any { it.isNotBlank() }) {
-            return TurnWindowTracker.observe(previous, o.optString("user"), o.optString("assistant"),
+            return TurnWindowTracker.observe(TurnWindowTracker.migrateKeys(previous, users + assistants), o.optString("user"), o.optString("assistant"),
                 users, assistants, order, streaming, now)
         }
         return if (streaming) ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), now)
