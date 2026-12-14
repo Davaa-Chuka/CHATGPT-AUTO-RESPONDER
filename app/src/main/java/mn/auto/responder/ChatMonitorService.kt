@@ -32,6 +32,13 @@ class ChatMonitorService : Service() {
     private var visitOpen = false
     private var inspecting = false
     private var hydrationChecks = 0
+    private var visitPhase = VisitPhase.LOADING
+    private enum class VisitPhase(val label: String, val timeoutMs: Long) {
+        LOADING("Хуудас ачаалах", 45000L),
+        INSPECTING("DOM унших", 15000L),
+        SENDING("Илгээх үйлдэл", 15000L),
+        VERIFYING("Илгээлт баталгаажуулах", 15000L)
+    }
     private var active = false
     private var registrySnapshot = ""
     private var monitorAll = true
@@ -231,8 +238,7 @@ class ChatMonitorService : Service() {
         visitOpen = true
         inspecting = false
         hydrationChecks = 0
-        handler.removeCallbacks(visitTimeout)
-        handler.postDelayed(visitTimeout, 25000L)
+        armVisitTimeout(VisitPhase.LOADING)
         val currentUrl = web?.url.orEmpty()
         if (pageReady && sameChat(p.url, currentUrl)) {
             inspectCurrentProfile()
@@ -240,6 +246,21 @@ class ChatMonitorService : Service() {
         }
         pageReady = false
         web?.loadUrl(p.url)
+        // Some SPA navigations do not deliver onPageFinished for the final URL.
+        // Check only the exact registered URL and completed WebView progress.
+        scheduleLoadProbe(visitId, p)
+    }
+
+    private fun scheduleLoadProbe(ticket: Long, profile: Profile) {
+        handler.postDelayed({
+            val view = web ?: return@postDelayed
+            if (!active || !visitOpen || ticket != visitId || visitPhase != VisitPhase.LOADING ||
+                currentProfile()?.url != profile.url || inspecting) return@postDelayed
+            if (sameChat(profile.url, view.url.orEmpty()) && view.progress == 100) {
+                pageReady = true
+                inspectCurrentProfile()
+            } else scheduleLoadProbe(ticket, profile)
+        }, 1500L)
     }
 
     private fun inspectCurrentProfile() {
@@ -247,6 +268,7 @@ class ChatMonitorService : Service() {
         val view = web ?: return
         if (!active || !visitOpen || inspecting || !sameChat(p.url, view.url.orEmpty())) return
         inspecting = true
+        armVisitTimeout(VisitPhase.INSPECTING)
         val ticket = visitId
         val js = """(function(){
           ${ChatDomScript.helpers}
@@ -459,6 +481,7 @@ class ChatMonitorService : Service() {
             moveToNextProfile()
             return
         }
+        armVisitTimeout(VisitPhase.SENDING)
         view.evaluateJavascript(js) { raw ->
             if (!validVisit(ticket, profile, view)) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
@@ -471,6 +494,7 @@ class ChatMonitorService : Service() {
                 )
                 persistStates()
                 notifyUser("Автомат 3 илгээх үйлдэл хийгдлээ", "${profile.name}: 3 илгээх товч дарагдлаа. Чатанд бүртгэгдсэнийг баталгаажуулж байна.")
+                armVisitTimeout(VisitPhase.VERIFYING)
                 handler.postDelayed({
                     if (validVisit(ticket, profile, view)) verifyAutomaticThree(profile, view, state.lastUserCount)
                 }, 1500L)
@@ -555,11 +579,22 @@ class ChatMonitorService : Service() {
         active && visitOpen && ticket == visitId && web === view &&
             currentProfile()?.url == profile.url && sameChat(profile.url, view.url.orEmpty())
 
+    private fun armVisitTimeout(phase: VisitPhase) {
+        visitPhase = phase
+        handler.removeCallbacks(visitTimeout)
+        handler.postDelayed(visitTimeout, phase.timeoutMs)
+    }
+
     private val visitTimeout = Runnable {
         if (active && visitOpen) {
             val p = currentProfile()
-            notifyUser("Чат шалгах хугацаа хэтэрлээ", "${p?.name.orEmpty()}: дараагийн чат руу шилжлээ. Илгээлт баталгаагүй бол давтаж илгээхгүй.")
+            val phase = visitPhase
+            notifyUser("Чат шалгах хугацаа хэтэрлээ: ${phase.label}",
+                "${p?.name.orEmpty()}: ${phase.label} шатанд хугацаа хэтэрлээ. Илгээлт баталгаагүй бол давтаж илгээхгүй.")
+            // A timeout must invalidate all callbacks and queued work for this visit.
+            // The persisted send reservation is deliberately retained.
             pageReady = false
+            web?.stopLoading()
             moveToNextProfile()
         }
     }
