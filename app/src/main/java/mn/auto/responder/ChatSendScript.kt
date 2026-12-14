@@ -10,7 +10,9 @@ object ChatSendScript {
           const streaming=buttons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
           if(streaming) return JSON.stringify({status:'streaming'});
           ${ChatDomScript.helpers}
-          const editor=document.querySelector('#prompt-textarea');
+          const legacyEditor=document.querySelector('#prompt-textarea');
+          const modernEditors=legacyEditor?[]:[...document.querySelectorAll('[data-composer-markdown][contenteditable="true"][role="textbox"]')].filter(visible);
+          const editor=legacyEditor||(modernEditors.length===1?modernEditors[0]:null);
           if(!editor || !visible(editor) || !(editor.isContentEditable || editor.tagName==='TEXTAREA'))
             return JSON.stringify({status:'no_editor'});
           const readDraft=e=>(e.tagName==='TEXTAREA'?e.value:e.innerText||e.textContent||'').trim();
