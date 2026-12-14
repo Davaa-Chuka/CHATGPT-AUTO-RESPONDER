@@ -17,14 +17,14 @@ function fixture(options={}) {
   if(options.newTurn) turns.push(role('user','another'));
   let clicks=0;
   const location={href:options.wrongChat?'https://chatgpt.com/c/other':url};
-  const send={...visible,disabled:!!options.disabled,innerText:'',getAttribute:k=>k==='data-testid'?'send-button':null,click(){clicks++}};
+  const send={...visible,disabled:!!options.disabled,innerText:'',getAttribute:k=>options.modern?(k==='aria-label'?'Send prompt':null):(k==='data-testid'?'send-button':null),click(){clicks++}};
   const stop={...visible,innerText:'',getAttribute:k=>k==='data-testid'?'stop-button':null};
-  const form={querySelectorAll:()=>options.noSend?[]:options.duplicate?[send,send]:[send]};
-  const editor={...visible,tagName:'TEXTAREA',isContentEditable:false,value:options.draft??'',innerText:options.staleText??'',focus(){},closest:selector=>selector==='form'?form:null,
+  const form={querySelectorAll:s=>options.noSend?[]:options.modern?(s.includes('aria-label')?(options.duplicate?[send,send]:[send]):[]):options.duplicate?[send,send]:[send]};
+  const editor={...visible,tagName:'TEXTAREA',isContentEditable:false,value:options.draft??'',innerText:options.staleText??'',focus(){},closest:selector=>(options.modern?selector==='[data-composer-body]':selector==='form')?form:null,
     dispatchEvent(e){if(options.navigateOnInput && e.type==='input') location.href='https://chatgpt.com/c/other';}};
   const scope={querySelectorAll:s=>s.includes('data-message-author-role')?turns:[]};
-  const document={querySelector:s=>s==='main'?scope:s==='#prompt-textarea'?(options.noEditor?null:editor):null,
-    querySelectorAll:s=>s==='button'?(options.streaming?[stop,send]:[send]):[]};
+  const document={querySelector:s=>s==='main'?scope:s==='#prompt-textarea'?(options.noEditor||options.modern?null:editor):null,
+    querySelectorAll:s=>s==='button'?(options.streaming?[stop,send]:[send]):s.includes('data-composer-markdown')&&options.modern&&!options.noEditor?[editor]:[]};
   class FakeEvent {constructor(type){this.type=type;}}
   let script=body;
   const bindings={
@@ -59,3 +59,6 @@ test('navigation during input never clicks',()=>assert.deepEqual(fixture({naviga
 test('textarea draft uses value rather than stale innerText',()=>assert.equal(fixture({staleText:'stale'}).clicks,1));
 
 test('different assistant count invalidates send decision',()=>assert.deepEqual(fixture({extraAssistant:true}),{status:'response_changed',clicks:0,draft:''}));
+
+test('modern composer and explicit send label click once',()=>assert.deepEqual(fixture({modern:true}),{status:'clicked',clicks:1,draft:'3'}));
+test('modern composer without send control rolls back',()=>assert.deepEqual(fixture({modern:true,noSend:true}),{status:'safety_check_failed',clicks:0,draft:''}));
