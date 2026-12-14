@@ -49,8 +49,13 @@ object ChatSendScript {
           const currentDraft=readDraft(editor);
           const currentButtons=[...document.querySelectorAll('button')];
           const nowStreaming=currentButtons.some(b=>{const t=label(b);return t.includes('stop generating')||t.includes('stop streaming')||t.includes('stop-button');});
-          const composer=editor.closest('form');
+          const composer=editor.closest('[data-composer-body]')||editor.closest('form');
           const sendCandidates=[...(composer||document).querySelectorAll('button[data-testid="send-button"]')].filter(visible);
+          if(composer){
+            for(const b of composer.querySelectorAll('button[aria-label="Send prompt"],button[aria-label="Send message"]')){
+              if(visible(b)&&!sendCandidates.includes(b)) sendCandidates.push(b);
+            }
+          }
           const currentSend=sendCandidates.length===1?sendCandidates[0]:null;
           const finalTurns=readTurns();
           const sameFinalResponse=finalTurns.lastRole==='assistant' &&
