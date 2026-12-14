@@ -5,7 +5,7 @@ package mn.auto.responder
  * APK downloads and messages requiring a real person/device action are skipped.
  */
 object MessageReplyPolicy {
-    private val urlRegex = Regex("""https?://[^\s<>()"']+""", RegexOption.IGNORE_CASE)
+    private val urlRegex = Regex("""(?:https?://|sandbox:/)[^\s<>()"']+""", RegexOption.IGNORE_CASE)
     private val apkFileRegex = Regex(""".*\.apk(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
     private val apkDownloadPathRegex = Regex(
         """.*(?:apk[-_/]?download|download[-_/]?apk|/apk/).*""",
@@ -67,8 +67,32 @@ object MessageReplyPolicy {
         "sign in to the webview"
     )
 
+    // Stop on concrete access, budget, quota or approval blockers. Do not
+    // treat ordinary mentions of limits or a successful build as blockers.
+    private val blockerPhrases = listOf(
+        "usage limit reached", "you've reached your limit", "you have reached your limit",
+        "you've hit your limit", "you have hit your limit", "message limit reached",
+        "rate limit exceeded", "quota exceeded", "insufficient quota", "too many requests",
+        "budget exceeded", "spending limit reached", "billing limit reached",
+        "payment required", "account is suspended", "access denied",
+        "sign in to continue", "log in to continue", "authentication required",
+        "human verification required", "approval required", "please approve",
+        "please confirm before proceeding", "please reconnect",
+        "хэрэглээний хязгаарт хүрсэн", "хэрэглээний хязгаар дууссан",
+        "лимит хэтэрсэн", "лимит дууссан", "төсвийн хязгаарт хүрсэн",
+        "төлбөрийн хязгаарт хүрсэн", "нэмэлт төлбөр шаардлагатай",
+        "дахин нэвтрэх шаардлагатай", "таны зөвшөөрөл шаардлагатай",
+        "зөвшөөрөл өгөх шаардлагатай", "таны баталгаажуулалт шаардлагатай",
+        "гараар баталгаажуулна уу"
+    )
+
+    fun hasBlockingNotice(message: String): Boolean {
+        val normalized = message.lowercase().replace('’', '\'').replace(Regex("""\s+"""), " ")
+        return blockerPhrases.any { normalized.contains(it) }
+    }
+
     fun shouldSendAutomaticThree(message: String): Boolean {
-        if (message.isBlank()) return false
+        if (message.isBlank() || hasBlockingNotice(message)) return false
 
         val urls = urlRegex.findAll(message)
         for (match in urls) {
@@ -79,11 +103,19 @@ object MessageReplyPolicy {
             }
         }
 
+        // APK attachments can appear as a filename or a sandbox link, not only HTTPS.
+        if (Regex("""(?i)\b[^\s/<>]+\.apk\b""").containsMatchIn(message) &&
+            apkDownloadLabelRegex.containsMatchIn(message)) return false
         if (urlRegex.containsMatchIn(message) && apkDownloadLabelRegex.containsMatchIn(message)) {
             return false
         }
 
+        // An explicit statement that installation is unnecessary is not an install request.
+        // Actual APK URLs, download labels, blockers and other requests were checked separately.
         val normalizedMessage = message.lowercase()
+            .replace("apk суулгах шаардлагагүй", "")
+            .replace("apk суулгах хэрэггүй", "")
+            .replace("apk суулгах шаардлага байхгүй", "")
         if (humanActionPhrases.any { normalizedMessage.contains(it) }) return false
 
         return true

@@ -27,6 +27,7 @@ class ChatWebViewActivity : Activity() {
     private var lastNoticeKey = ""
     private var pendingUserMessage = ""
     private var pendingSinceMs = 0L
+    private var lastDiagnosticReport = ""
     private var hourlyAlertSent = false
     private val pendingReplyAlert = Runnable {
         if (pendingUserMessage.isNotBlank() && !hourlyAlertSent) {
@@ -53,7 +54,7 @@ class ChatWebViewActivity : Activity() {
         status = TextView(this).apply { text = "ChatGPT WebView оношилгоо"; textSize = 13f; setPadding(4,4,4,4) }
         root.addView(ScrollView(this).apply {
             addView(status)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(145))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280))
         })
         web = WebView(this)
         web.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -73,21 +74,34 @@ class ChatWebViewActivity : Activity() {
             }
         }
         root.addView(web)
-        root.addView(Button(this).apply { text = "Чат шалгах"; setOnClickListener { inspectOnce() } })
+        root.addView(Button(this).apply { text = "DOM ОНОШИЛГОО (3 илгээхгүй)"; setOnClickListener { inspectOnce() } })
         root.addView(Button(this).apply {
-            text = "МОНИТОРИНГ ЭХЛҮҮЛЭХ / ЗОГСООХ"
+            text = "ОНОШИЛГОО ХУУЛАХ"
             setOnClickListener {
-                monitoring = !monitoring
+                if (lastDiagnosticReport.isBlank()) {
+                    status.append("\nЭхлээд ЧАТ ШАЛГАХ товчийг дарна уу.")
+                } else {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ChatGPT DOM diagnostics", lastDiagnosticReport))
+                    status.append("\nБүтэн оношилгоог clipboard-д хууллаа.")
+                    StatusNotifications.show(this@ChatWebViewActivity, "Оношилгоо хууллаа", "Бүтэн DOM тайлан clipboard-д хадгалагдлаа.", 8104)
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "БҮХ ЧАТНЫ МОНИТОРИНГ ЭХЛҮҮЛЭХ / ЗОГСООХ"
+            setOnClickListener {
+                monitoring = !getSharedPreferences("settings", MODE_PRIVATE).getBoolean("monitor_enabled", false)
                 if (monitoring) {
                     getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", true).apply()
                     val serviceIntent = Intent(this@ChatWebViewActivity, ChatMonitorService::class.java)
-                    serviceIntent.putExtra("chat_url", registeredUrl)
-                    serviceIntent.putExtra("chat_name", chatName)
+                    serviceIntent.putExtra("multi_profile_monitor", true)
                     try {
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
-                        status.append("\nАрын мониторингийн үйлчилгээ эхлүүлэх хүсэлт илгээлээ.")
+                        status.append("\nБүртгэсэн бүх чатны мониторинг эхлүүлэх хүсэлт илгээлээ.")
                     } catch (e: Exception) {
                         monitoring = false
+                        getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("monitor_enabled", false).apply()
                         status.append("\nАрын үйлчилгээ эхэлсэнгүй: ${e.message}")
                         StatusNotifications.show(this@ChatWebViewActivity, "Мониторинг эхэлсэнгүй", "$chatName: Android үйлчилгээ эхлүүлж чадсангүй.", 8110)
                     }
@@ -100,7 +114,7 @@ class ChatWebViewActivity : Activity() {
             }
         })
         setContentView(root)
-        if (registeredUrl.startsWith("https://chatgpt.com/c/") || registeredUrl.startsWith("https://chat.openai.com/c/")) {
+        if (ChatUrlPolicy.isValidChatUrl(registeredUrl)) {
             web.loadUrl(registeredUrl)
         } else {
             status.text = "Буруу ChatGPT URL"
@@ -108,19 +122,14 @@ class ChatWebViewActivity : Activity() {
         }
     }
 
-    private fun sameConversation(current: String): Boolean {
-        return try {
-            val expected = android.net.Uri.parse(registeredUrl)
-            val actual = android.net.Uri.parse(current)
-            expected.host == actual.host && expected.path?.trimEnd('/') == actual.path?.trimEnd('/')
-        } catch (_: Exception) { false }
-    }
+    private fun sameConversation(current: String): Boolean =
+        ChatUrlPolicy.sameConversation(registeredUrl, current)
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun startBaseline() {
         if (!sameConversation(web.url.orEmpty())) return
-        val js = """(function(){const a=[...document.querySelectorAll('[data-message-author-role="assistant"]')];return a.length?a[a.length-1].innerText||'':''})()"""
+        val js = """(function(){${ChatDomScript.helpers};const a=readTurns().assistants;return messageText(a[a.length-1])})()"""
         web.evaluateJavascript(js) { raw ->
             lastAssistantText = decodeJs(raw)
             baselineReady = true
@@ -134,26 +143,38 @@ class ChatWebViewActivity : Activity() {
             StatusNotifications.show(this, "Чат баталгаажаагүй", "$chatName: URL таарахгүй байна.", 8102)
             return
         }
+        lastDiagnosticReport = "DOM diagnostic started; waiting for WebView callback."
         val js = """(function(){
-          const norm=e=>(e?.innerText||e?.textContent||'').trim();
-          const roleNodes=[...document.querySelectorAll('[data-message-author-role]')];
-          const turns=[...document.querySelectorAll('[data-testid^="conversation-turn-"]')];
-          const articles=[...document.querySelectorAll('main article, article')];
-          const main=document.querySelector('main');
-          const editors=[...document.querySelectorAll('#prompt-textarea,textarea,[contenteditable="true"],[role="textbox"]')].filter(x=>x.getClientRects().length);
-          const tail=norm(main).slice(-1800);
-          const turnInfo=turns.slice(-8).map((e,i)=>({testid:e.getAttribute('data-testid'),text:norm(e).slice(0,350),attrs:[...e.attributes].map(a=>a.name+'='+a.value).slice(0,12)}));
-          const roleInfo=roleNodes.slice(-8).map(e=>({role:e.getAttribute('data-message-author-role'),text:norm(e).slice(0,350)}));
-          return JSON.stringify({url:location.href,title:document.title,main:!!main,roleCount:roleNodes.length,turnCount:turns.length,articleCount:articles.length,editor:editors.length>0,turnInfo:turnInfo,roleInfo:roleInfo,mainTail:tail});
+          const report={ready:document.readyState,counts:{},samples:[],errors:[]};
+          try {
+            const selectors=['main','article','[data-message-author-role]','[data-turn]','[data-testid*="conversation-turn"]','[data-message-id]','#prompt-textarea','iframe','[role="article"]'];
+            selectors.forEach(sel=>{report.counts[sel]=document.querySelectorAll(sel).length;});
+            const describe=e=>({tag:e.tagName,role:e.getAttribute('role'),label:e.getAttribute('aria-label'),testid:e.getAttribute('data-testid'),editable:e.getAttribute('contenteditable'),attrs:[...e.attributes].map(a=>a.name),cls:(typeof e.className==='string'?e.className:'').slice(0,180)});
+            const chain=e=>{const out=[];for(let i=0;e&&i<12;i++,e=e.parentElement)out.push(describe(e));return out;};
+            const nodes=[...document.querySelectorAll('main p')].filter(e=>!e.closest('[contenteditable="true"]'));
+            report.samples=[...new Set([...nodes.slice(0,3),...nodes.slice(-3)])].map(chain);
+            report.editors=[...document.querySelectorAll('[contenteditable="true"],textarea,[role="textbox"]')].slice(0,5).map(chain);
+            report.controls=[...document.querySelectorAll('main button')].slice(-30).map(e=>({control:describe(e),parents:chain(e).slice(1,5)}));
+          } catch(e){report.errors.push('structure: '+String(e));}
+          try {
+            ${ChatDomScript.helpers}
+            const t=readTurns();
+            report.detected={users:t.users.length,assistants:t.assistants.length,lastRole:t.lastRole,source:t.source};
+          } catch(e){report.errors.push('detector: '+String(e));}
+          return JSON.stringify(report);
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
                 val o = org.json.JSONObject(decodeJs(raw))
-                status.text = "ЧАТ ШАЛГАЛТ\nНэр: $chatName\nURL таарсан: тийм\nRole тэмдэглэгээ: ${o.optInt("roleCount")}\nConversation turn: ${o.optInt("turnCount")}\nArticle: ${o.optInt("articleCount")}\nБичих талбар: ${o.optBoolean("editor")}\nСүүлийн чатын текст: ${o.optString("mainTail").takeLast(650)}\nTurn бүтэц: ${o.optJSONArray("turnInfo")?.toString()?.take(900)}\nАвтомат хариу: илгээгээгүй."
-                StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: ${o.optInt("count")} мессеж илэрлээ. Одоогоор 3 илгээгээгүй.", 8103)
-            } catch (_: Exception) {
-                status.text = "DOM хариу уншигдсангүй."
-                StatusNotifications.show(this, "Шалгалтын алдаа", "$chatName: мессеж уншиж чадсангүй; 3 илгээгээгүй.", 8105)
+                lastDiagnosticReport = "CHAT DOM DIAGNOSTICS (structure only)\n" + o.toString(2)
+                status.text = lastDiagnosticReport
+                val detected = o.optJSONObject("detected")
+                val counts = "U=" + (detected?.optInt("users") ?: 0) + ", A=" + (detected?.optInt("assistants") ?: 0) + ", role=" + detected?.optString("lastRole").orEmpty()
+                StatusNotifications.show(this, "DOM оношилгоо (илгээлт биш)", "$chatName: $counts. Автомат илгээлтийн төлөвийг арын үйлчилгээний мэдэгдлээс харна.", 8103)
+            } catch (e: Exception) {
+                lastDiagnosticReport = "DOM diagnostic failed: " + e.javaClass.simpleName + "; callback=" + (if (raw == null) "null" else if (raw == "null") "JS null" else "length " + raw.length)
+                status.text = lastDiagnosticReport + "\nХариу илгээгээгүй."
+                StatusNotifications.show(this, "Шалгалтын алдаа", "$chatName: DOM оношилгоо уншиж чадсангүй; 3 илгээгээгүй.", 8105)
             }
         }
     }
@@ -166,10 +187,9 @@ class ChatWebViewActivity : Activity() {
             return
         }
         val js = """(function(){
-            const nodes=[...document.querySelectorAll('[data-message-author-role]')];
-            const users=nodes.filter(x=>x.getAttribute('data-message-author-role')==='user');
-            const u=users.length?users[users.length-1]:null;
-            return JSON.stringify({user:u?(u.innerText||'').trim():'',count:nodes.length});
+            ${ChatDomScript.helpers}
+            const turns=readTurns();
+            return JSON.stringify({user:norm(turns.users[turns.users.length-1]),count:turns.users.length+turns.assistants.length});
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
