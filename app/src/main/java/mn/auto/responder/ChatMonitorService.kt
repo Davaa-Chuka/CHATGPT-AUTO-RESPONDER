@@ -220,7 +220,7 @@ class ChatMonitorService : Service() {
         alertOverdueProfiles()
         if (index !in profiles.indices) index = 0
         val p = currentProfile() ?: return
-        recordProfileStatus(p.url, "Шалгаж байна")
+        // Retain the last completed observation while the next visit loads.
         visitId++
         visitOpen = true
         inspecting = false
@@ -288,6 +288,7 @@ class ChatMonitorService : Service() {
                     return@evaluateJavascript
                 }
                 val retryCount = loadingRetries[p.url] ?: 0
+                val counts = "U=" + o.optInt("users") + ", A=" + o.optInt("assistants") + ", role=" + o.optString("lastRole").ifBlank { "-" }
                 val loading = o.optBoolean("loading") || o.optInt("users") == 0
                 if (loading && hydrationChecks < 2) {
                     hydrationChecks++
@@ -303,13 +304,14 @@ class ChatMonitorService : Service() {
                     val previous = states[p.url] ?: ProfileMessageState()
                     val result = ProfileMessageTracker.observeStreaming(previous, o.optString("user"), o.optInt("users"), System.currentTimeMillis())
                     states[p.url] = result.state
-                    recordProfileStatus(p.url, "Хариу хүлээж байна")
+                    recordProfileStatus(p.url, "Хариу хүлээж байна; $counts")
                     persistStates()
                     // Do not block other profiles or report normal generation as a DOM failure.
                     moveToNextProfile()
                     return@evaluateJavascript
                 }
                 if (loading) {
+                    recordProfileStatus(p.url, "Мессеж илрээгүй; $counts")
                     if (retryCount < 12) {
                         loadingRetries[p.url] = retryCount + 1
                         if (retryCount == 0) notifyUser("Чатын агуулга ачаалж байна", "${p.name}: чатны мессеж хараахан DOM-д ороогүй. Дараагийн тойрогт дахин шалгана; автомат 3 илгээхгүй.")
@@ -324,6 +326,7 @@ class ChatMonitorService : Service() {
                 }
                 loadingRetries.remove(p.url)
                 if (o.optString("lastRole") != "assistant") {
+                    recordProfileStatus(p.url, "Сүүлийн мессежийн төрөл тодорхойгүй; $counts")
                     moveToNextProfile()
                     return@evaluateJavascript
                 }
@@ -339,12 +342,18 @@ class ChatMonitorService : Service() {
                 )
                 states[p.url] = result.state
                 recordProfileStatus(p.url, when {
-                    result.state.pendingAutoReplyText.isNotBlank() -> "Шинэ хариу илэрсэн"
-                    result.state.pendingSinceMs > 0L -> "Хариу хүлээж байна"
-                    else -> "Шалгалт амжилттай; шинэ хариу алга"
+                    !getSharedPreferences("settings", MODE_PRIVATE).getBoolean("enabled", false) -> "AUTO унтраалттай; $counts"
+                    old.baselineReady && (o.optInt("users") < old.lastUserCount ||
+                        (old.lastAssistantCount >= 0 && o.optInt("assistants") < old.lastAssistantCount)) -> "DOM хэсэгчлэн харагдаж байна; $counts"
+                    result.state.pendingAutoReplyText.isNotBlank() -> "Шинэ хариу илэрсэн; $counts"
+                    result.event == ProfileMessageEvent.BASELINE -> "Эхний төлөв; шинэ хариу хүлээнэ; $counts"
+                    result.state.assistantCandidateText.isNotBlank() -> "Хариу тогтвортой эсэхийг шалгана; $counts"
+                    result.state.pendingSinceMs > 0L -> "Хариу хүлээж байна; $counts"
+                    result.state.lastAutoReplyAssistantText.isNotBlank() -> "Өмнөх илгээлтийг давтахгүй; $counts"
+                    else -> "Шинэ хариу алга; $counts"
                 })
                 when (result.event) {
-                    ProfileMessageEvent.BASELINE -> notifyUser("Чатны эхний төлөв хадгаллаа", "${p.name}: эхний төлөв хадгалагдлаа.")
+                    ProfileMessageEvent.BASELINE -> Unit // Detailed baseline status is retained above.
                     ProfileMessageEvent.NEW_USER_MESSAGE -> notifyUser("Шинэ мессеж илэрлээ", "${p.name}: шинэ хэрэглэгчийн мессеж илэрлээ. Assistant-ийн хариуг хүлээж байна.")
                     ProfileMessageEvent.ASSISTANT_REPLY -> notifyUser("ChatGPT хариу дууслаа", "${p.name}: шинэ assistant хариу илэрлээ.")
                     ProfileMessageEvent.NO_CHANGE -> Unit
@@ -420,6 +429,7 @@ class ChatMonitorService : Service() {
         view.evaluateJavascript(js) { raw ->
             if (!validVisit(ticket, profile, view)) return@evaluateJavascript
             val status = try { JSONObject(decode(raw)).optString("status") } catch (_: Exception) { "unknown" }
+            recordProfileStatus(profile.url, "Илгээлтийн үр дүн: " + status.ifBlank { "unknown" })
             if (status == "clicked") {
                 states[profile.url] = state.copy(
                     pendingAutoReplyText = "",
@@ -448,7 +458,7 @@ class ChatMonitorService : Service() {
                     notifyUser("Автомат 3 илгээгдсэнгүй", "${profile.name}: бичих талбар бэлэн биш эсвэл ноорог текст байсан тул 3 илгээгээгүй. Давхар илгээхээс сэргийлж зогслоо.")
                 } else {
                     states[profile.url] = state.copy(autoReplyAttempts = attempts)
-                    if (attempts == 1) notifyUser("Автомат хариуг дахин шалгана", "${profile.name}: ChatGPT бичих талбар хараахан бэлэн биш байна.")
+                    if (attempts == 1) notifyUser("Автомат хариуг дахин шалгана ($status)", "${profile.name}: илгээлтийн нөхцөл хангагдаагүй.")
                 }
                 persistStates()
                 moveToNextProfile()
@@ -548,6 +558,8 @@ class ChatMonitorService : Service() {
         return b.setSmallIcon(android.R.drawable.ic_popup_sync)
             .setContentTitle("ChatGPT Auto Responder")
             .setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
     }
@@ -558,6 +570,11 @@ class ChatMonitorService : Service() {
         val reports = try { JSONObject(prefs.getString("reports", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
         reports.put(url, JSONObject().put("status", label).put("time", System.currentTimeMillis()))
         prefs.edit().putString("reports", reports.toString()).apply()
+        if (active) {
+            val name = profiles.firstOrNull { it.url == url }?.name.orEmpty()
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(9200, ongoingNotification("$name: $label"))
+        }
     }
 
     private fun notifyUser(title: String, message: String, profileKey: String = currentProfile()?.url.orEmpty()) {

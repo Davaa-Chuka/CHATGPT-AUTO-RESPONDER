@@ -74,7 +74,7 @@ class ChatWebViewActivity : Activity() {
             }
         }
         root.addView(web)
-        root.addView(Button(this).apply { text = "Чат шалгах"; setOnClickListener { inspectOnce() } })
+        root.addView(Button(this).apply { text = "DOM ОНОШИЛГОО (3 илгээхгүй)"; setOnClickListener { inspectOnce() } })
         root.addView(Button(this).apply {
             text = "ОНОШИЛГОО ХУУЛАХ"
             setOnClickListener {
@@ -129,7 +129,7 @@ class ChatWebViewActivity : Activity() {
 
     private fun startBaseline() {
         if (!sameConversation(web.url.orEmpty())) return
-        val js = """(function(){const a=[...document.querySelectorAll('[data-message-author-role="assistant"]')];return a.length?a[a.length-1].innerText||'':''})()"""
+        val js = """(function(){${ChatDomScript.helpers};const a=readTurns().assistants;return messageText(a[a.length-1])})()"""
         web.evaluateJavascript(js) { raw ->
             lastAssistantText = decodeJs(raw)
             baselineReady = true
@@ -168,7 +168,9 @@ class ChatWebViewActivity : Activity() {
                 val o = org.json.JSONObject(decodeJs(raw))
                 lastDiagnosticReport = "CHAT DOM DIAGNOSTICS (structure only)\n" + o.toString(2)
                 status.text = lastDiagnosticReport
-                StatusNotifications.show(this, "Чат шалгалт дууслаа", "$chatName: DOM бүтэц шалгалаа. Одоогоор 3 илгээгээгүй.", 8103)
+                val detected = o.optJSONObject("detected")
+                val counts = "U=" + (detected?.optInt("users") ?: 0) + ", A=" + (detected?.optInt("assistants") ?: 0) + ", role=" + detected?.optString("lastRole").orEmpty()
+                StatusNotifications.show(this, "DOM оношилгоо (илгээлт биш)", "$chatName: $counts. Автомат илгээлтийн төлөвийг арын үйлчилгээний мэдэгдлээс харна.", 8103)
             } catch (e: Exception) {
                 lastDiagnosticReport = "DOM diagnostic failed: " + e.javaClass.simpleName + "; callback=" + (if (raw == null) "null" else if (raw == "null") "JS null" else "length " + raw.length)
                 status.text = lastDiagnosticReport + "\nХариу илгээгээгүй."
@@ -185,10 +187,9 @@ class ChatWebViewActivity : Activity() {
             return
         }
         val js = """(function(){
-            const nodes=[...document.querySelectorAll('[data-message-author-role]')];
-            const users=nodes.filter(x=>x.getAttribute('data-message-author-role')==='user');
-            const u=users.length?users[users.length-1]:null;
-            return JSON.stringify({user:u?(u.innerText||'').trim():'',count:nodes.length});
+            ${ChatDomScript.helpers}
+            const turns=readTurns();
+            return JSON.stringify({user:norm(turns.users[turns.users.length-1]),count:turns.users.length+turns.assistants.length});
         })()"""
         web.evaluateJavascript(js) { raw ->
             try {
